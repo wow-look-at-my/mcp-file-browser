@@ -59,10 +59,12 @@ type remote struct {
 }
 
 func startHelper(command []string) (Watcher, error) {
-	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
 	if err != nil {
 		return nil, fmt.Errorf("socketpair: %w", err)
 	}
+	unix.CloseOnExec(fds[0]) // The helper must not hold the end of the server.
+	unix.CloseOnExec(fds[1])
 	there := os.NewFile(uintptr(fds[1]), "helper")
 	if err := unix.SetNonblock(fds[0], true); err != nil { // Close must end a Read.
 		unix.Close(fds[0])

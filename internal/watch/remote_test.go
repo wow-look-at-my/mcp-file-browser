@@ -99,9 +99,6 @@ func TestPeerIsWhoMadeTheSocket(t *testing.T) {
 }
 
 func TestAHelperThatFails(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the helper is for Linux")
-	}
 	_, err := startHelper([]string{"sh", "-c", "echo a password is required >&2; exit 1"})
 	require.ErrorContains(t, err, "a password is required")
 	require.ErrorContains(t, err, "mcp-file-browser install")
