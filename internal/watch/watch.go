@@ -64,7 +64,11 @@ type Watcher struct {
 
 // Open creates the group and starts to queue events.
 func Open() (*Watcher, error) {
-	fd, err := unix.FanotifyInit(unix.FAN_CLASS_NOTIF|unix.FAN_CLOEXEC|unix.FAN_NONBLOCK|unix.FAN_REPORT_DFID_NAME, unix.O_RDONLY|unix.O_LARGEFILE|unix.O_CLOEXEC)
+	const flags, files = unix.FAN_CLASS_NOTIF | unix.FAN_CLOEXEC | unix.FAN_NONBLOCK | unix.FAN_REPORT_DFID_NAME, unix.O_RDONLY | unix.O_LARGEFILE | unix.O_CLOEXEC
+	fd, err := unix.FanotifyInit(flags|unix.FAN_UNLIMITED_MARKS, files)
+	if err == unix.EPERM {
+		fd, err = unix.FanotifyInit(flags, files) // Only root has no mark limit.
+	}
 	if err != nil {
 		return nil, fmt.Errorf("fanotify_init: %w", err)
 	}
@@ -307,14 +311,11 @@ func canOpenHandles(path string) error {
 // between is lost otherwise.
 func (w *Watcher) MarkDir(path string, dev uint64) (mark string, err error) {
 	w.markMu.Lock()
-	wide, failed := w.wide[dev], w.failed
+	wide := w.wide[dev]
 	fsid, known := w.fsids[dev]
 	w.markMu.Unlock()
 	if wide {
 		return "", nil
-	}
-	if failed {
-		return "", ErrLimit
 	}
 	if !known {
 		if fsid, err = fsidOf(path); err != nil {
@@ -326,6 +327,7 @@ func (w *Watcher) MarkDir(path string, dev uint64) (mark string, err error) {
 	}
 	err = unix.FanotifyMark(w.fd, unix.FAN_MARK_ADD|unix.FAN_MARK_ONLYDIR|unix.FAN_MARK_DONT_FOLLOW, changeMask|unix.FAN_EVENT_ON_CHILD, unix.AT_FDCWD, path)
 	if err == unix.ENOSPC {
+		// Keep trying the others: the kernel accepts a directory that has a mark already.
 		w.markMu.Lock()
 		w.failed = true
 		w.markMu.Unlock()

@@ -20,5 +20,6 @@ jobs:
   test:
     runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      # Older versions cannot clone a repository with SHA-256 objects, such as this one.
+      - uses: actions/checkout@v7
       - uses: wow-look-at-my/go-toolchain@lkgb
