@@ -31,12 +31,8 @@ type createCall struct {
 	latency float64
 }
 
-// These run on a C stack and must not be called from Go.
-func streamCallback()
-func createStream()
-func doNothing()
-
-// These return the addresses of the functions above.
+// These return the addresses of assembly functions that run on a C stack. Go
+// must not call those functions, so it has no declarations for them.
 func streamCallbackPC() uintptr
 func createStreamPC() uintptr
 func doNothingPC() uintptr
