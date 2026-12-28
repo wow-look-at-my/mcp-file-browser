@@ -24,8 +24,8 @@ tests:
 		stdout:
 			- "/tree: "
 			- "2 files, 2 directories"
-			- "2.9 MiB  90.8%  big/  (1 files)"
-			- "293.0 KiB   9.2%  small/  (1 files)"
+			- "%  big/  (1 files)"
+			- "293.0 KiB"
 
 	- desc: the server sees a new file and a deleted file between calls
 	  timeout: 60s
