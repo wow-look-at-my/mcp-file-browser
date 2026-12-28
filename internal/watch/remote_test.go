@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
+
+	"github.com/wow-look-at-my/mcp-file-browser/internal/asroot"
 )
 
 func socketpair(t *testing.T) (a, b *os.File) {
@@ -24,8 +26,8 @@ func socketpair(t *testing.T) (a, b *os.File) {
 // TestTheHelperTellsOnlyWhatTheUserMaySee runs the helper for a user without
 // rights. The drive is the same for everybody, the answer is not.
 func TestTheHelperTellsOnlyWhatTheUserMaySee(t *testing.T) {
-	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
-		t.Skip("needs root on Linux")
+	if !asroot.Run(t) {
+		return
 	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)

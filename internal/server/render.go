@@ -96,6 +96,9 @@ func caveats(b *strings.Builder, v engine.View) {
 	if v.Info.Lost {
 		b.WriteString("WARNING: the kernel dropped change events. These numbers can be wrong until the running scan ends.\n")
 	}
+	if v.Dir.Unreadable {
+		b.WriteString("WARNING: the server may not read this directory, so its contents are unknown.\n")
+	}
 	for _, why := range v.Missing {
 		fmt.Fprintf(b, "WARNING: a drive is missing in these totals: %s\n", why)
 	}

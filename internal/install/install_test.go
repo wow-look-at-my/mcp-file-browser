@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/wow-look-at-my/mcp-file-browser/internal/asroot"
 )
 
 func TestNativeFindsTheHeaderOfThisMachine(t *testing.T) {
@@ -49,8 +51,8 @@ func TestNativeFindsTheHeaderOfThisMachine(t *testing.T) {
 }
 
 func TestInstallAndRemove(t *testing.T) {
-	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
-		t.Skip("needs root on Linux")
+	if !asroot.Run(t) {
+		return
 	}
 	if _, err := exec.LookPath("visudo"); err != nil {
 		t.Skip("no sudo")

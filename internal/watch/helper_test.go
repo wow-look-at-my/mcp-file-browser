@@ -12,18 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
+	"github.com/wow-look-at-my/mcp-file-browser/internal/asroot"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/watch"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/watch/watchtest"
 )
 
 func TestMain(m *testing.M) { watchtest.Main(m) }
 
-func needRoot(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
-		t.Skip("this test changes users or mounts, which needs root on Linux")
-	}
-}
 
 func realTemp(t *testing.T) string {
 	t.Helper()
@@ -67,7 +62,9 @@ func TestMarkNamesTheReason(t *testing.T) {
 }
 
 func TestABindMountHasBothPaths(t *testing.T) {
-	needRoot(t)
+	if !asroot.Run(t) {
+		return
+	}
 	dir := realTemp(t)
 	require.NoError(t, os.MkdirAll(dir+"/a/sub", 0o755))
 	require.NoError(t, os.MkdirAll(dir+"/b", 0o755))
@@ -92,7 +89,9 @@ func TestABindMountHasBothPaths(t *testing.T) {
 
 // Ubuntu mounts a btrfs drive by its subvolumes. The kernel refuses a watch there.
 func TestBtrfsSubvolumes(t *testing.T) {
-	needRoot(t)
+	if !asroot.Run(t) {
+		return
+	}
 	if _, err := exec.LookPath("mkfs.btrfs"); err != nil {
 		t.Skip("no btrfs-progs")
 	}
