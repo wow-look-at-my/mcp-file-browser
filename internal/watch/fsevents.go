@@ -43,7 +43,7 @@ type fsevents struct {
 	temp    string
 
 	mu      sync.Mutex
-	pending map[Dir]map[string]bool
+	pending map[string]map[string]bool
 	lost    bool
 	cookies map[string]chan struct{}
 	next    int
@@ -80,7 +80,7 @@ func newFSEvents(temp string) *fsevents {
 		done:    make(chan struct{}),
 		signal:  make(chan struct{}, 1),
 		temp:    temp,
-		pending: map[Dir]map[string]bool{},
+		pending: map[string]map[string]bool{},
 		cookies: map[string]chan struct{}{},
 		recent:  map[string]bool{},
 	}
@@ -103,9 +103,7 @@ func (w *fsevents) Signal() <-chan struct{} { return w.signal }
 // MarkFilesystem has nothing to do. The stream covers every directory.
 func (w *fsevents) MarkFilesystem(string) error { return nil }
 
-func (w *fsevents) MarkDir(string, uint64) (string, error) { return "", nil }
 
-func (w *fsevents) LimitReached() bool { return false }
 
 func (w *fsevents) notify() {
 	select {
@@ -170,7 +168,7 @@ func (w *fsevents) lookAgain() {
 }
 
 func (w *fsevents) add(path string, entry bool) {
-	dir := Dir{Path: filepath.Dir(path)}
+	dir := filepath.Dir(path)
 	names := w.pending[dir]
 	if names == nil {
 		names = map[string]bool{}
@@ -186,7 +184,7 @@ func (w *fsevents) Take() Changes {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	c := Changes{Dirs: w.pending, Lost: w.lost, Late: late}
-	w.pending, w.lost = map[Dir]map[string]bool{}, false
+	w.pending, w.lost = map[string]map[string]bool{}, false
 	return c
 }
 

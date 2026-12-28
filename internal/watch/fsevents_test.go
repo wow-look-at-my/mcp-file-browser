@@ -27,11 +27,11 @@ func TestFSEventRecords(t *testing.T) {
 	in.Write(fseRecord(dataVolume+"/Users/a/dir/", 0x100|fseIsDir))
 	in.Write(fseRecord("/Users/a/dir", 0x400|fseIsDir))
 	w.read(&in)
-	want := map[Dir]map[string]bool{{Path: "/Users/a"}: {"file": false, "dir": true}}
+	want := map[string]map[string]bool{"/Users/a": {"file": false, "dir": true}}
 	w.mu.Lock()
 	assert.Equal(t, want, w.pending)
 	assert.False(t, w.lost)
-	w.pending = map[Dir]map[string]bool{}
+	w.pending = map[string]map[string]bool{}
 	w.mu.Unlock()
 
 	require.Eventually(t, func() bool {
@@ -61,7 +61,7 @@ func TestTakeWaitsForItsOwnFile(t *testing.T) {
 	}()
 	c := w.Take()
 	assert.False(t, c.Late)
-	assert.Equal(t, map[Dir]map[string]bool{{Path: "/x"}: {"before": false}}, c.Dirs)
+	assert.Equal(t, map[string]map[string]bool{"/x": {"before": false}}, c.Dirs)
 	left, err := os.ReadDir(w.temp)
 	require.NoError(t, err)
 	assert.Empty(t, left)

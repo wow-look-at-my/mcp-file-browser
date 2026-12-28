@@ -81,7 +81,7 @@ func TestDirectoryMark(t *testing.T) {
 	}
 	c := w.Take()
 	assert.False(t, c.Lost)
-	assert.Equal(t, map[Dir]map[string]bool{{Mark: mark}: {"f": false, "d": true}}, c.Dirs)
+	assert.Equal(t, map[string]map[string]bool{{Mark: mark}: {"f": false, "d": true}}, c.Dirs)
 	assert.Empty(t, w.Take().Dirs)
 	assert.False(t, w.LimitReached())
 

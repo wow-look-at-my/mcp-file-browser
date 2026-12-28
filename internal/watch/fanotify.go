@@ -19,8 +19,7 @@ const (
 	maxPending = 1 << 20
 )
 
-// fanotify is the Linux watcher. A filesystem mark covers a whole filesystem and
-// needs root. Without root, each directory gets a mark of its own.
+// fanotify is the Linux watcher. One mark covers a whole filesystem.
 type fanotify struct {
 	fd     int
 	stop   *os.File // the read end closes the loop when the write end closes
@@ -35,19 +34,13 @@ type fanotify struct {
 	lost    bool
 
 	markMu sync.Mutex
-	wide   map[uint64]bool     // devices under a filesystem mark
-	fsids  map[uint64][2]int32 // by device
-	paths  map[[2]int32]string // a path on each widely marked filesystem
-	failed bool                // the mark limit is reached
+	paths  map[[2]int32]string // a path on each watched filesystem
 }
 
 // openFanotify creates the group and starts to queue events.
 func openFanotify() (Watcher, error) {
 	const flags, files = unix.FAN_CLASS_NOTIF | unix.FAN_CLOEXEC | unix.FAN_NONBLOCK | unix.FAN_REPORT_DFID_NAME, unix.O_RDONLY | unix.O_LARGEFILE | unix.O_CLOEXEC
-	fd, err := unix.FanotifyInit(flags|unix.FAN_UNLIMITED_MARKS, files)
-	if err == unix.EPERM {
-		fd, err = unix.FanotifyInit(flags, files) // Only root has no mark limit.
-	}
+	fd, err := unix.FanotifyInit(flags, files)
 	if err != nil {
 		return nil, fmt.Errorf("fanotify_init: %w", err)
 	}
@@ -62,8 +55,6 @@ func openFanotify() (Watcher, error) {
 		signal:  make(chan struct{}, 1),
 		buf:     make([]byte, readSize),
 		pending: map[string]map[string]bool{},
-		wide:    map[uint64]bool{},
-		fsids:   map[uint64][2]int32{},
 		paths:   map[[2]int32]string{},
 	}
 	go w.loop()
@@ -162,7 +153,7 @@ func (w *fanotify) Take() Changes {
 	w.lost = false
 	w.mu.Unlock()
 
-	c := Changes{Dirs: make(map[Dir]map[string]bool, len(pending)), Lost: lost}
+	c := Changes{Dirs: make(map[string]map[string]bool, len(pending)), Lost: lost}
 	r := resolver{w: w, open: map[[2]int32]int{}}
 	defer r.close()
 	for key, names := range pending {
@@ -182,57 +173,7 @@ func (w *fanotify) Take() Changes {
 	return c
 }
 
-// resolver turns handles into paths.
-type resolver struct {
-	w    *fanotify
-	open map[[2]int32]int
-}
 
-func (r *resolver) close() {
-	for _, fd := range r.open {
-		if fd >= 0 {
-			unix.Close(fd)
-		}
-	}
-}
-
-func (r *resolver) mount(fsid [2]int32) int {
-	if fd, ok := r.open[fsid]; ok {
-		return fd
-	}
-	r.w.markMu.Lock()
-	path, ok := r.w.paths[fsid]
-	r.w.markMu.Unlock()
-	fd := -1
-	if ok {
-		// open_by_handle_at refuses a descriptor that O_PATH made.
-		if got, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0); err == nil {
-			fd = got
-		}
-	}
-	r.open[fsid] = fd
-	return fd
-}
-
-// resolve answers false for a directory that is gone. An event in its parent
-// covers it.
-func (r *resolver) resolve(key string) (Dir, bool) {
-	fsid, handle := splitKey(key)
-	mount := r.mount(fsid)
-	if mount < 0 {
-		return Dir{Mark: key}, true
-	}
-	fd, err := unix.OpenByHandleAt(mount, handle, unix.O_PATH|unix.O_CLOEXEC)
-	if err != nil {
-		return Dir{}, false
-	}
-	defer unix.Close(fd)
-	path, err := os.Readlink("/proc/self/fd/" + strconv.Itoa(fd))
-	if err != nil || strings.HasSuffix(path, " (deleted)") {
-		return Dir{}, false
-	}
-	return Dir{Path: path}, true
-}
 
 func fsidOf(path string) ([2]int32, error) {
 	var st unix.Statfs_t
@@ -261,7 +202,6 @@ func (w *fanotify) MarkFilesystem(path string) error {
 	}
 	w.markMu.Lock()
 	defer w.markMu.Unlock()
-	w.wide[uint64(st.Dev)] = true
 	w.paths[fsid] = path
 	return nil
 }
@@ -283,48 +223,3 @@ func canOpenHandles(path string) error {
 	return unix.Close(fd)
 }
 
-// MarkDir watches the entries of one directory. The mark is empty when a
-// filesystem mark covers the directory already.
-//
-// The caller must mark a directory before it reads the entries. A change in
-// between is lost otherwise.
-func (w *fanotify) MarkDir(path string, dev uint64) (mark string, err error) {
-	w.markMu.Lock()
-	wide := w.wide[dev]
-	fsid, known := w.fsids[dev]
-	w.markMu.Unlock()
-	if wide {
-		return "", nil
-	}
-	if !known {
-		if fsid, err = fsidOf(path); err != nil {
-			return "", err
-		}
-		w.markMu.Lock()
-		w.fsids[dev] = fsid
-		w.markMu.Unlock()
-	}
-	err = unix.FanotifyMark(w.fd, unix.FAN_MARK_ADD|unix.FAN_MARK_ONLYDIR|unix.FAN_MARK_DONT_FOLLOW, changeMask|unix.FAN_EVENT_ON_CHILD, unix.AT_FDCWD, path)
-	if err == unix.ENOSPC {
-		// Keep trying the others: the kernel accepts a directory that has a mark already.
-		w.markMu.Lock()
-		w.failed = true
-		w.markMu.Unlock()
-		return "", ErrLimit
-	}
-	if err != nil {
-		return "", fmt.Errorf("fanotify_mark %s: %w", path, err)
-	}
-	handle, _, err := unix.NameToHandleAt(unix.AT_FDCWD, path, 0)
-	if err != nil {
-		return "", fmt.Errorf("name_to_handle_at %s: %w", path, err)
-	}
-	return makeKey(fsid, handle), nil
-}
-
-// LimitReached reports whether a mark failed for lack of quota.
-func (w *fanotify) LimitReached() bool {
-	w.markMu.Lock()
-	defer w.markMu.Unlock()
-	return w.failed
-}
