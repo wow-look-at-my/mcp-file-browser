@@ -99,7 +99,11 @@ func (r *reader) serve(conn io.ReadWriter) error {
 		return err
 	}
 	defer w.Close()
+	return answer(conn, w, func(path string) error { return r.mark(w, path) })
+}
 
+// answer handles the requests on conn until the other side hangs up.
+func answer(conn io.ReadWriter, w Watcher, mark func(path string) error) error {
 	var mu sync.Mutex
 	enc := gob.NewEncoder(conn)
 	send := func(m reply) error {
@@ -110,10 +114,12 @@ func (r *reader) serve(conn io.ReadWriter) error {
 	if err := send(reply{Protocol: protocol}); err != nil {
 		return err
 	}
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
 		for {
 			select {
-			case <-w.done:
+			case <-done:
 				return
 			case <-w.Signal():
 				_ = send(reply{Signal: true}) // The read below sees a dead connection.
@@ -135,7 +141,7 @@ func (r *reader) serve(conn io.ReadWriter) error {
 		case opTake:
 			m.Changes = w.Take()
 		case opMark:
-			if err := r.mark(w, path); err != nil {
+			if err := mark(path); err != nil {
 				m.Err = err.Error()
 			}
 		default:

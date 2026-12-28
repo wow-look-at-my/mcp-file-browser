@@ -46,6 +46,10 @@ func (p Place) Install(src string, uid int) error {
 	if err := onlyRootWrites(dir); err != nil {
 		return err
 	}
+	return p.put(src, uid)
+}
+
+func (p Place) put(src string, uid int) error {
 	next := p.Helper + ".new"
 	if err := os.Remove(next); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
