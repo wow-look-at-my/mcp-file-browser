@@ -134,4 +134,3 @@ func (s *session) relist(r *rooted, d *tree.Dir, path string) {
 	}
 	s.apply(r, d, path, names)
 }
-

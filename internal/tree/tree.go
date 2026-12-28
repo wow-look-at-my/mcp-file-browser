@@ -79,8 +79,6 @@ func (d *Dir) Child(name string) *Dir {
 	return d.Dirs[i]
 }
 
-
-
 // Walk calls fn for d and every directory below it. A false answer skips the
 // directories below that one.
 func (d *Dir) Walk(fn func(*Dir) bool) {
@@ -143,4 +141,3 @@ func bubble(d *Dir, delta Totals) {
 		a.Total.add(delta)
 	}
 }
-

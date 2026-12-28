@@ -4,7 +4,6 @@ package engine
 
 import "github.com/wow-look-at-my/mcp-file-browser/internal/tree"
 
-
 // blockUnit is the unit of st_blocks, whatever the filesystem block size is.
 const blockUnit = 512
 
@@ -18,4 +17,3 @@ func (s *session) unmark(root *tree.Dir) {
 		return true
 	})
 }
-

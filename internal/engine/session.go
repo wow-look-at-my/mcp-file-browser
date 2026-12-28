@@ -50,8 +50,8 @@ type session struct {
 	writer   chan struct{}
 	scanning atomic.Bool  // a rescan runs
 	running  atomic.Int32 // first scans that run
-	stale    atomic.Bool // events were lost, and the next scan repairs it
-	late     atomic.Bool // the newest events were not in the last answer of the watcher
+	stale    atomic.Bool  // events were lost, and the next scan repairs it
+	late     atomic.Bool  // the newest events were not in the last answer of the watcher
 	kick     chan struct{}
 
 	// marks finds a directory by its mark. Only the writer uses it.

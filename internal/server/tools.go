@@ -74,8 +74,7 @@ func (t *Tools) DiskUsage(ctx context.Context, in UsageArgs, progress func(int64
 	err = t.Engine.Query(ctx, in.Path, progress, func(v engine.View) error {
 		caveats(&u.b, v)
 		if v.File != nil {
-			blocks, size := v.File.Usage()
-			fmt.Fprintf(&u.b, "%s: %s on disk, %s apparent\n", v.Path, humanSize(blocks), humanSize(size))
+			fmt.Fprintf(&u.b, "%s: %s on disk, %s apparent\n", v.Path, humanSize(v.File.Blocks), humanSize(v.File.Size))
 			return nil
 		}
 		fmt.Fprintf(&u.b, "%s: %s\n", v.Path, summary(v.Dir.Total))

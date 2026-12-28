@@ -54,9 +54,6 @@ func TestUnreadableDirectory(t *testing.T) {
 	require.NoError(t, e.Query(context.Background(), "", nil, func(v View) error {
 		assert.True(t, v.Dir.Child("closed").Unreadable)
 
-
-
-
 		return nil
 	}))
 	st, _ := e.Status()
