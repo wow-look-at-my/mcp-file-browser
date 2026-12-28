@@ -10,7 +10,6 @@ import (
 	"runtime"
 )
 
-
 // Changes is what happened since the last Take.
 type Changes struct {
 	// Dirs maps a directory to its dirty entry names. A true value means that the entry is a directory that came or went.
@@ -23,14 +22,13 @@ type Changes struct {
 	Err error
 }
 
-
 // Watcher collects changes. All methods are safe for concurrent use.
 type Watcher interface {
 	// Signal receives a value after new changes arrive.
 	Signal() <-chan struct{}
 	// Take returns every change that happened before the call.
 	Take() Changes
-	// MarkFilesystem watches the whole filesystem that holds path. A caller must do that before it reads the filesystem, and must not index one that fails.
+	// MarkFilesystem watches the whole filesystem that holds path.
 	MarkFilesystem(path string) error
 	Close()
 }
