@@ -114,7 +114,10 @@ func (s *session) scan(root, path, name string) (*tree.Dir, error) {
 		if err == nil {
 			f.Close()
 		}
-		d.Unreadable = errors.Is(err, fs.ErrPermission)
+		if errors.Is(err, fs.ErrPermission) {
+			// Another scan would find nothing new here.
+			d.Unreadable, d.Unwatched = true, false
+		}
 	}
 	return top, nil
 }

@@ -53,8 +53,9 @@ func TestUnreadableDirectory(t *testing.T) {
 	e := start(t, opt)
 	require.NoError(t, e.Query(context.Background(), "", nil, func(v View) error {
 		assert.True(t, v.Dir.Child("closed").Unreadable)
-		_, unreadable := v.Info.Count()
+		unwatched, unreadable := v.Info.Count()
 		assert.Equal(t, int64(1), unreadable)
+		assert.Zero(t, unwatched, "a new scan cannot help, so it must not start")
 		return nil
 	}))
 }

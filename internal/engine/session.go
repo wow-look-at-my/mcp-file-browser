@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -131,25 +132,15 @@ func (s *session) tryLock() bool {
 func (s *session) rootFor(dir string) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	root := s.opt.Root
-	for {
-		next := ""
-		_, skip := s.table.Split(root)
-		for _, m := range skip {
-			if !fstree.IsWithin(dir, m.Path) {
-				continue
-			}
-			if !m.Usable() {
-				return "", fmt.Errorf("%s is a %s filesystem, which stores no files", m.Path, m.Type)
-			}
-			next = m.Path
-			break
-		}
-		if next == "" {
-			return root, nil
-		}
-		root = next
+	_, skip := s.table.Split(s.opt.Root)
+	if !slices.ContainsFunc(skip, func(m mounts.Mount) bool { return fstree.IsWithin(dir, m.Path) }) {
+		return s.opt.Root, nil
 	}
+	m, _ := s.table.At(dir)
+	if !m.Usable() {
+		return "", fmt.Errorf("%s is a %s filesystem, which stores no files", m.Path, m.Type)
+	}
+	return m.Path, nil
 }
 
 // ensure waits until the tree at root exists. The first caller starts the scan.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wow-look-at-my/mcp-file-browser/internal/mounts"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/tree"
 )
 
@@ -195,6 +197,9 @@ func TestRandomChanges(t *testing.T) {
 			}
 			live := snapshot(t, e)
 			require.Equal(t, snapshot(t, start(t, opt)), live, "round %d", round)
+			out, err := exec.Command("du", "-s", "-B1", root).Output()
+			require.NoError(t, err)
+			require.Equal(t, fmt.Sprintf("%d\t%s\n", total(t, e, "").Blocks, root), string(out), "round %d", round)
 		}
 	})
 }
@@ -343,6 +348,13 @@ func TestVirtualFilesystemsAreRefused(t *testing.T) {
 	_, err = s.rootFor("/proc/1")
 	require.ErrorContains(t, err, "stores no files")
 	assert.True(t, strings.HasPrefix(err.Error(), "/proc"))
+
+	s.mu.Lock()
+	s.table.Mounts = []mounts.Mount{{Path: "/", Type: "ext4"}, {Path: "/dev", Type: "devtmpfs"}, {Path: "/dev/shm", Type: "tmpfs"}}
+	s.mu.Unlock()
+	root, err := s.rootFor("/dev/shm/x")
+	require.NoError(t, err, "a usable mount inside an unusable one")
+	assert.Equal(t, "/dev/shm", root)
 }
 
 func BenchmarkQueryAfterChange(b *testing.B) {
