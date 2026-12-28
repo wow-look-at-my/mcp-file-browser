@@ -2,7 +2,7 @@
 
 An MCP server that gives an AI what `ncdu` gives you: fast answers about disk usage, without a new `du` for each question.
 
-The first call reads the whole drive with many threads. After that, answers come from memory, and a watcher on the whole drive keeps them current. The index goes away after a quiet period, which `--ttl` sets.
+The first question about a drive reads that drive with many threads, and no other drive. After that, answers come from memory, and a watcher keeps them current. A question about `/` reads every drive, all at the same time. While a scan runs, the answer says how far it is. The index goes away after a quiet period, which `--ttl` sets.
 
 ## Install
 
@@ -57,7 +57,7 @@ mcp-file-browser serve --ttl 1h --exclude /mnt/backup
 
 ## How current are the answers?
 
-- **Linux:** every change that finished before the question is in the answer. This works with and without root. Without root, the kernel limits how many directories one user can watch. An answer says so when the limit is reached, and `sudo sysctl fs.fanotify.max_user_marks=2000000` raises it. The server needs Linux 5.13 or later without root.
+- **Linux:** every change that finished before the question is in the answer. This works with and without root. Without root, the kernel limits how many directories one user can watch. An answer says so when the limit is reached, and `sudo sysctl fs.fanotify.max_user_marks=2000000` raises it. Each watched directory costs about a kilobyte of kernel memory. With millions of directories, run the server as root instead. It then needs one watch for each filesystem. The server needs Linux 5.13 or later without root.
 - **macOS:** the same, except that a write shows when the file closes.
 - **Anything unwatched**, such as a network drive, is scanned again every minute. An answer from such a directory gives its age.
 

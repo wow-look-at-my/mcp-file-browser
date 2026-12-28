@@ -13,7 +13,7 @@ import (
 
 const instructions = `Disk usage of the whole drive, answered from memory. Use these tools instead of du, ncdu, find and ls -R for any question about disk space.
 
-The first call reads the drive with many threads and can take a while. Later calls take milliseconds, because a watcher keeps the index current. Do not split a question into parallel calls to save time. The index is dropped after a period without calls.
+The first call about a drive reads that drive and can take a while. It says how far it is; repeat it until the answer comes. A call about / reads every drive, so name the directory you care about. Later calls take milliseconds, because a watcher keeps the index current. Do not split a question into parallel calls to save time. The index is dropped after a period without calls.
 
 Start with disk_usage on a directory, then go into the large entries. Use find_largest to jump to the largest files or directories at any depth.`
 
