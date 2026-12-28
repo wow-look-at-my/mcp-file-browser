@@ -49,7 +49,7 @@ type session struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	watcher  *watch.Watcher
+	watcher  watch.Watcher
 	watchErr error // why watcher is nil
 
 	// writer holds one token. Its owner alone may change the trees.
@@ -95,7 +95,7 @@ func newSession(opt Options) (*session, error) {
 		tasks:   map[string]*task{},
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	if s.watcher, s.watchErr = watch.Open(); s.watchErr != nil {
+	if s.watcher, s.watchErr = watch.Open(opt.Root); s.watchErr != nil {
 		log.Printf("no live updates: %v", s.watchErr)
 	}
 	s.wg.Go(s.run)

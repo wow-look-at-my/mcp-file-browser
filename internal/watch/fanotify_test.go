@@ -59,7 +59,7 @@ func TestParseReportsDamageAsLoss(t *testing.T) {
 
 func TestDirectoryMark(t *testing.T) {
 	dir := t.TempDir()
-	w, err := Open()
+	w, err := Open(dir)
 	require.NoError(t, err)
 	defer w.Close()
 	var st unix.Stat_t
@@ -86,7 +86,7 @@ func TestDirectoryMark(t *testing.T) {
 }
 
 func TestTooManyPendingEntriesIsALoss(t *testing.T) {
-	w := &Watcher{pending: map[string]map[string]bool{}, count: maxPending}
+	w := &fanotify{pending: map[string]map[string]bool{}, count: maxPending}
 	w.record(event{key: "k", name: "n"})
 	assert.True(t, w.lost)
 	assert.Empty(t, w.pending)
