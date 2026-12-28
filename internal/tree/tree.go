@@ -3,6 +3,7 @@
 package tree
 
 import (
+	"github.com/wow-look-at-my/go-containers/set"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -275,20 +276,20 @@ func (t *Tree) unlinkAll(names []multiName) {
 // adopt finds names that were stored while their inode had one name. The
 // kernel reports a new hard link under the new name only.
 func (t *Tree) adopt(names []multiName) {
-	unknown := map[Key]bool{}
+	unknown := set.New[Key]()
 	for _, n := range names {
 		if t.links[n.key] == nil {
-			unknown[n.key] = true
+			unknown.Add(n.key)
 		}
 	}
-	if len(unknown) == 0 {
+	if unknown.Len() == 0 {
 		return
 	}
 	var found []multiName
 	t.Root.Walk(func(d *Dir) bool {
 		for i := range d.Files {
 			f := &d.Files[i]
-			if key := (Key{d.Dev, f.Ino}); !f.Multi && unknown[key] {
+			if key := (Key{d.Dev, f.Ino}); !f.Multi && unknown.Contains(key) {
 				found = append(found, multiName{key, f, d})
 			}
 		}

@@ -350,25 +350,20 @@ func BenchmarkQueryAfterChange(b *testing.B) {
 	for i := range 200 {
 		for j := range 20 {
 			d := fmt.Sprintf("%s/d%d/e%d", root, i, j)
-			if err := os.MkdirAll(d, 0o755); err != nil {
-				b.Fatal(err)
-			}
-			if err := os.WriteFile(d+"/f", []byte("x"), 0o644); err != nil {
-				b.Fatal(err)
-			}
+			require.NoError(b, os.MkdirAll(d, 0o755))
+
+			require.NoError(b, os.WriteFile(d+"/f", []byte("x"), 0o644))
+
 		}
 	}
 	e, err := New(testOptions(root))
-	if err != nil {
-		b.Fatal(err)
-	}
+	require.NoError(b, err)
+
 	defer e.Close()
 	for b.Loop() {
-		if err := os.WriteFile(root+"/d0/e0/f", []byte("y"), 0o644); err != nil {
-			b.Fatal(err)
-		}
-		if err := e.Query(context.Background(), "", nil, func(View) error { return nil }); err != nil {
-			b.Fatal(err)
-		}
+		require.NoError(b, os.WriteFile(root+"/d0/e0/f", []byte("y"), 0o644))
+
+		require.NoError(b, e.Query(context.Background(), "", nil, func(View) error { return nil }))
+
 	}
 }

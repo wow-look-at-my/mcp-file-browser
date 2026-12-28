@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	fstree "github.com/wow-look-at-my/go-fs-tree-fast"
 )
 
@@ -30,24 +31,20 @@ type Table struct {
 }
 
 // unusable filesystems hold no files that anybody stored.
-var unusable = []string{
-	"proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "pstore", "securityfs", "debugfs", "tracefs",
-	"fusectl", "configfs", "autofs", "mqueue", "hugetlbfs", "binfmt_misc", "rpc_pipefs", "bpf", "efivarfs", "nsfs",
-}
+var unusable = set.Of[string]("proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "pstore", "securityfs", "debugfs", "tracefs",
+	"fusectl", "configfs", "autofs", "mqueue", "hugetlbfs", "binfmt_misc", "rpc_pipefs", "bpf", "efivarfs", "nsfs")
 
 // offDisk filesystems use no space of their own on a local drive. A squashfs
 // is an image file that the index counts already. An overlay repeats its layers.
-var offDisk = []string{
-	"tmpfs", "ramfs", "squashfs", "erofs", "iso9660", "overlay",
-	"nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "afs", "glusterfs", "ceph", "davfs", "virtiofs",
-}
+var offDisk = set.Of[string]("tmpfs", "ramfs", "squashfs", "erofs", "iso9660", "overlay",
+	"nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "afs", "glusterfs", "ceph", "davfs", "virtiofs")
 
 // Usable reports whether the mount can be indexed at all.
-func (m Mount) Usable() bool { return !slices.Contains(unusable, m.Type) }
+func (m Mount) Usable() bool { return !unusable.Contains(m.Type) }
 
 func (m Mount) onDisk() bool {
 	fuse := m.Type == "fuse" || strings.HasPrefix(m.Type, "fuse.")
-	return m.Usable() && !fuse && !slices.Contains(offDisk, m.Type)
+	return m.Usable() && !fuse && !offDisk.Contains(m.Type)
 }
 
 // darwin has no mount table under /proc. /System/Volumes repeats the paths

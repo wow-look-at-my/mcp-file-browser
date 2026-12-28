@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	fstree "github.com/wow-look-at-my/go-fs-tree-fast"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/mounts"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/tree"
@@ -102,7 +103,7 @@ func (s *session) applyPath(c dirty) {
 		s.apply(r, d, c.path, c.names)
 		return
 	}
-	s.apply(r, above, above.Path(), map[string]bool{missing: true})
+	s.apply(r, above, above.Path(), map[string]bool{missing: false})
 }
 
 // apply looks at the named entries of d on the disk and stores what is there.
@@ -233,27 +234,27 @@ func (s *session) remount(r *rooted, root string, old, now mounts.Table) {
 		return at
 	}
 	before, after := place(old), place(now)
-	changed := map[string]bool{}
+	changed := set.New[string]()
 	for m, entered := range after {
 		if was, ok := before[m]; ok && was == entered {
 			continue
 		}
-		changed[m.Path] = true
+		changed.Add(m.Path)
 		if entered {
 			s.markMount(m.Path)
 		}
 	}
 	for m := range before {
 		if _, ok := after[m]; !ok {
-			changed[m.Path] = true
+			changed.Add(m.Path)
 		}
 	}
-	for path := range changed {
+	for path := range changed.All() {
 		if path == root {
 			continue
 		}
 		if d, _, _ := r.tree.Lookup(filepath.Dir(path)); d != nil {
-			s.apply(r, d, filepath.Dir(path), map[string]bool{filepath.Base(path): true})
+			s.apply(r, d, filepath.Dir(path), map[string]bool{filepath.Base(path): false})
 		}
 	}
 }

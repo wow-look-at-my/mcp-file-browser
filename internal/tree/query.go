@@ -5,6 +5,7 @@ package tree
 import (
 	"cmp"
 	"container/heap"
+	"github.com/wow-look-at-my/go-containers/set"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -191,7 +192,7 @@ func (s *finder) file(f *File, dir string) {
 // Extensions returns the usage below d for each file name extension.
 func (d *Dir) Extensions(o Order) []Row {
 	sums := map[string]*Totals{}
-	seen := map[*link]bool{}
+	seen := set.New[*link]()
 	d.Walk(func(d *Dir) bool {
 		for i := range d.Files {
 			f := &d.Files[i]
@@ -202,11 +203,11 @@ func (d *Dir) Extensions(o Order) []Row {
 				sums[strings.Clone(ext)] = t
 			}
 			t.Files++
-			if f.link != nil && seen[f.link] {
+			if f.link != nil && seen.Contains(f.link) {
 				continue
 			}
 			if f.link != nil {
-				seen[f.link] = true
+				seen.Add(f.link)
 			}
 			blocks, size := f.Usage()
 			t.Blocks += blocks

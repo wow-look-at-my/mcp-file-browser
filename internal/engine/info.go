@@ -23,7 +23,7 @@ type Info struct {
 	Lost bool
 	// Scanning is true while a new scan replaces the one behind this answer.
 	Scanning bool
-	Skipped []mounts.Mount
+	Skipped  []mounts.Mount
 
 	tree *tree.Tree
 }
