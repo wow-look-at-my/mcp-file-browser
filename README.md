@@ -77,7 +77,6 @@ Linux lets only root watch a whole drive. So `mcp-file-browser install` puts a h
 
 Run `mcp-file-browser install` again after an update when the server asks for it. `mcp-file-browser install --remove` takes everything away. macOS needs none of this.
 
-
 Memory filesystems, network drives, image mounts and bind mounts are not part of the totals of `/`. Ask for their path, and they get an index of their own.
 
 ## Development
