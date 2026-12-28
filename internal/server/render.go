@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/wow-look-at-my/mcp-file-browser/internal/engine"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/tree"

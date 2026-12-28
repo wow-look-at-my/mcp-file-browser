@@ -5,7 +5,6 @@ package watch
 import (
 	"fmt"
 	"os"
-	"slices"
 	"sync"
 
 	"golang.org/x/sys/unix"
