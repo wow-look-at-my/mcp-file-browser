@@ -18,8 +18,9 @@ func linked(name string, ino uint64, blocks int64) File {
 }
 
 func dir(name string, dirs []*Dir, files ...File) *Dir {
-	d := &Dir{Name: name, Dirs: dirs, Files: files}
-	d.SortEntries()
+	d := &Dir{Name: name}
+	d.SetFiles(files)
+	d.SetDirs(dirs)
 	return d
 }
 
@@ -44,7 +45,7 @@ func TestLinkedFileChangesEverywhere(t *testing.T) {
 	assert.Equal(t, int64(330), r.Root.Child("a").Total.Blocks)
 	assert.Equal(t, int64(801), b.Total.Blocks)
 	assert.Equal(t, int64(838), r.Root.Total.Blocks)
-	blocks, _ := r.Root.Child("a").File("l1").Usage()
+	blocks := r.Root.Child("a").File("l1").Blocks
 	assert.Equal(t, int64(300), blocks)
 
 	r.Apply(r.Root, Update{Gone: []string{"a"}})

@@ -16,7 +16,7 @@ import (
 
 func connect(t *testing.T, root string) *mcp.ClientSession {
 	t.Helper()
-	e, err := engine.New(engine.Options{Root: root, TTL: time.Hour, Refresh: time.Hour})
+	e, err := engine.New(engine.Options{Root: root, TTL: time.Hour})
 	require.NoError(t, err)
 	t.Cleanup(e.Close)
 	there, here := mcp.NewInMemoryTransports()
@@ -66,7 +66,6 @@ func TestTools(t *testing.T) {
 		"find":     {"find_largest", map[string]any{"name": "*.bin"}, []string{"2 matches", "4.0 MiB on disk", "big/data.bin"}, []string{"top.log"}},
 		"find dir": {"find_largest", map[string]any{"kind": "dir", "limit": 1}, []string{"3 matches", "/big/"}, []string{"small"}},
 		"types":    {"usage_by_extension", map[string]any{"limit": 2}, []string{".bin  (2 files)", ".log", "... 1 more extensions"}, nil},
-		"status":   {"status", map[string]any{"rescan": true}, []string{"root: " + root, "updates: live", "directories without a watcher: 0"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			text, failed := call(t, c, tc.tool, tc.args)
@@ -99,6 +98,11 @@ func TestStatusDoesNotStartAScan(t *testing.T) {
 	c := connect(t, fixture(t))
 	text, _ := call(t, c, "status", nil)
 	assert.Contains(t, text, "No index is in memory")
+
+	call(t, c, "disk_usage", nil)
+	text, _ = call(t, c, "status", map[string]any{"rescan": true})
+	assert.Contains(t, text, "4 files, 3 directories")
+	assert.Contains(t, text, "directories without read permission: 0")
 }
 
 func TestSizes(t *testing.T) {

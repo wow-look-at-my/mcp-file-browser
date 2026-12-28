@@ -26,24 +26,12 @@ type Options struct {
 	TTL time.Duration
 	// MaxWait bounds how long one query waits for a scan. Zero means no bound.
 	MaxWait time.Duration
-	// Refresh is the least time between scans for directories without a watcher.
-	Refresh time.Duration
+
 	Workers int
-	// PerDirectory turns filesystem marks off, as if the process had no privileges.
-	PerDirectory bool
+	// Once is for a process that asks one question and exits. No watcher runs.
+	Once bool
 	// readMounts replaces mounts.Read in tests.
 	readMounts func() (mounts.Table, error)
-}
-
-// IndexingError means that the scan still runs. The same query succeeds later.
-type IndexingError struct {
-	Root    string
-	Entries int64
-	Elapsed time.Duration
-}
-
-func (e *IndexingError) Error() string {
-	return fmt.Sprintf("the index of %s is not ready: %d entries read in %s", e.Root, e.Entries, e.Elapsed.Round(time.Second))
 }
 
 // Engine answers queries. All methods are safe for concurrent use.
@@ -65,8 +53,8 @@ func New(opt Options) (*Engine, error) {
 	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return nil, err
 	}
-	if opt.TTL <= 0 || opt.Refresh <= 0 {
-		return nil, errors.New("the TTL and the refresh interval must be positive")
+	if opt.TTL <= 0 {
+		return nil, errors.New("the TTL must be positive")
 	}
 	if _, err := fstree.NewExcluder(opt.Excludes); err != nil {
 		return nil, err
@@ -124,7 +112,7 @@ func (e *Engine) expire(s *session) {
 		e.mu.Unlock()
 		return
 	}
-	if s.scanning.Load() {
+	if s.busy() {
 		e.timer = time.AfterFunc(e.opt.TTL, func() { e.expire(s) })
 		e.mu.Unlock()
 		return
@@ -133,6 +121,16 @@ func (e *Engine) expire(s *session) {
 	e.mu.Unlock()
 	s.close()
 	debug.FreeOSMemory()
+}
+
+// drop ends a session whose watcher died. The next query starts a new one.
+func (e *Engine) drop(s *session) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.session == s {
+		e.session = nil
+		go s.close() // This waits for the background loop.
+	}
 }
 
 // Live reports whether an index is in memory.
@@ -148,10 +146,12 @@ type View struct {
 	Dir  *tree.Dir  // the directory at Path, or the parent of a file
 	File *tree.File // set when Path is a file
 	Info Info
+	// Missing says which drives below Path are not in the totals, and why.
+	Missing []string
 }
 
 // Query calls fn with the entry at path. Each change that finished before the
-// call is visible when a watcher covers the directory.
+// call is visible.
 func (e *Engine) Query(ctx context.Context, path string, progress func(entries int64), fn func(View) error) error {
 	path, dir, err := e.locate(path)
 	if err != nil {
@@ -163,25 +163,29 @@ func (e *Engine) Query(ctx context.Context, path string, progress func(entries i
 	}
 	defer e.release()
 
-	root, err := s.prepare(ctx, dir, progress)
+	missing, err := s.prepare(ctx, dir, progress)
+	if p := s.broken.Load(); p != nil {
+		e.drop(s)
+		return *p
+	}
 	if err != nil {
 		return err
 	}
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	r := s.trees[root]
+	r := s.treeAt(dir)
 	if r == nil {
-		return fmt.Errorf("%s was unmounted", root)
+		return fmt.Errorf("%s was unmounted", dir)
 	}
-	d, above, missing := r.tree.Lookup(dir)
+	d, above, name := r.tree.Lookup(dir)
 	if d == nil && above.Unreadable {
 		return fmt.Errorf("%s: permission denied when the index read it", above.Path())
 	}
 	if d == nil {
-		return fmt.Errorf("%s is excluded from the index", filepath.Join(above.Path(), missing))
+		return fmt.Errorf("%s is excluded from the index", filepath.Join(above.Path(), name))
 	}
-	v := View{Path: path, Dir: d, Info: s.info(r)}
+	v := View{Path: path, Dir: d, Info: s.info(r), Missing: missing}
 	if path != dir {
 		if v.File = d.File(filepath.Base(path)); v.File == nil {
 			return fmt.Errorf("%s is excluded from the index", path)
@@ -190,22 +194,32 @@ func (e *Engine) Query(ctx context.Context, path string, progress func(entries i
 	return fn(v)
 }
 
-// prepare brings the tree that holds dir up to date and returns its root. A
-// mount that appeared since the last query can move dir to another tree.
-func (s *session) prepare(ctx context.Context, dir string, progress func(int64)) (string, error) {
-	root, err := s.rootFor(dir)
-	for err == nil {
-		if err = s.ensure(ctx, root, s.opt.MaxWait, progress); err != nil {
-			break
+// prepare reads what a question about dir needs and brings it up to date. It
+// plans again after that, because a mount can change what dir needs.
+func (s *session) prepare(ctx context.Context, dir string, progress func(int64)) (missing []string, err error) {
+	expired := s.limit()
+	for {
+		base, below, err := s.plan(dir)
+		if err != nil {
+			return nil, err
 		}
-		s.sync(root, dir)
-		var now string
-		if now, err = s.rootFor(dir); now == root {
-			break
+		tasks := s.ensure(append([]string{base}, below...))
+		if err := s.wait(ctx, dir, tasks, expired, progress); err != nil {
+			return nil, err
 		}
-		root = now
+		if err := tasks[0].err; err != nil {
+			return nil, err
+		}
+		if s.sync(dir, below) {
+			continue
+		}
+		for _, t := range tasks[1:] {
+			if t.err != nil {
+				missing = append(missing, t.err.Error())
+			}
+		}
+		return missing, nil
 	}
-	return root, err
 }
 
 // locate resolves path and returns the directory to look up as well.
@@ -232,15 +246,16 @@ func (e *Engine) locate(path string) (full, dir string, err error) {
 	return full, filepath.Dir(full), nil
 }
 
-// Rescan reads the disk again and waits for the result.
+// Rescan reads everything in the index again and waits for the result.
 func (e *Engine) Rescan(ctx context.Context, progress func(entries int64)) error {
 	s, err := e.acquire()
 	if err != nil {
 		return err
 	}
 	defer e.release()
-	if err := s.ensure(ctx, e.opt.Root, e.opt.MaxWait, progress); err != nil {
+	t := s.requestRescan()
+	if err := s.wait(ctx, "the new scan", []*task{t}, s.limit(), progress); err != nil {
 		return err
 	}
-	return s.wait(ctx, e.opt.Root, s.requestRescan(), e.opt.MaxWait, progress)
+	return t.err
 }

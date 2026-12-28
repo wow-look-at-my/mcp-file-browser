@@ -38,9 +38,8 @@ func (o Order) value(t Totals) int64 {
 	return t.Blocks
 }
 
-func fileRow(dir string, f *File) Row {
-	blocks, size := f.Usage()
-	return Row{Path: filepath.Join(dir, f.Name), Totals: Totals{Files: 1, Blocks: blocks, Size: size}}
+func fileRow(dir string, f File) Row {
+	return Row{Path: filepath.Join(dir, f.Name), Totals: Totals{Files: 1, Blocks: f.Blocks, Size: f.Size}}
 }
 
 func dirRow(path string, d *Dir) Row {
@@ -57,12 +56,12 @@ func compareRows(o Order) func(a, b Row) int {
 // Children returns the entries directly in d, largest first.
 func (d *Dir) Children(o Order) []Row {
 	path := d.Path()
-	rows := make([]Row, 0, len(d.Dirs)+len(d.Files))
+	rows := make([]Row, 0, len(d.Dirs)+d.files.len())
 	for _, c := range d.Dirs {
 		rows = append(rows, dirRow(filepath.Join(path, c.Name), c))
 	}
-	for i := range d.Files {
-		rows = append(rows, fileRow(path, &d.Files[i]))
+	for f := range d.Files {
+		rows = append(rows, fileRow(path, f))
 	}
 	slices.SortFunc(rows, compareRows(o))
 	return rows
@@ -106,7 +105,7 @@ type finder struct {
 	Filter
 	best  rowHeap
 	found Found
-	seen  map[*link]bool
+	seen  map[Key]bool
 }
 
 // Find returns the largest entries below d that pass the filter.
@@ -114,7 +113,7 @@ func (d *Dir) Find(f Filter) (Found, error) {
 	if _, err := filepath.Match(f.Pattern, ""); err != nil {
 		return Found{}, err
 	}
-	s := &finder{Filter: f, best: rowHeap{order: f.Order}, seen: map[*link]bool{}}
+	s := &finder{Filter: f, best: rowHeap{order: f.Order}, seen: map[Key]bool{}}
 	s.scan(d, d.Path(), false)
 	slices.SortFunc(s.best.rows, compareRows(f.Order))
 	s.found.Rows = s.best.rows
@@ -147,8 +146,8 @@ func (s *finder) keep(r Row) {
 
 func (s *finder) scan(d *Dir, path string, inside bool) {
 	if s.Files {
-		for i := range d.Files {
-			s.file(&d.Files[i], path)
+		for f := range d.Files {
+			s.file(d, f, path)
 		}
 	}
 	for _, c := range d.Dirs {
@@ -170,21 +169,20 @@ func (s *finder) scan(d *Dir, path string, inside bool) {
 	}
 }
 
-func (s *finder) file(f *File, dir string) {
-	blocks, size := f.Usage()
-	if !s.matches(f.Name, blocks) {
+func (s *finder) file(d *Dir, f File, dir string) {
+	if !s.matches(f.Name, f.Blocks) {
 		return
 	}
 	s.found.Matches++
-	t := Totals{Files: 1, Blocks: blocks, Size: size}
+	t := Totals{Files: 1, Blocks: f.Blocks, Size: f.Size}
 	if s.wanted(s.Order.value(t)) {
 		s.keep(fileRow(dir, f))
 	}
-	if f.link != nil && s.seen[f.link] {
+	if f.Multi && s.seen[Key{d.Dev, f.Ino}] {
 		t.Blocks, t.Size = 0, 0
 	}
-	if f.link != nil {
-		s.seen[f.link] = true
+	if f.Multi {
+		s.seen[Key{d.Dev, f.Ino}] = true
 	}
 	s.found.Matched.add(t)
 }
@@ -192,10 +190,9 @@ func (s *finder) file(f *File, dir string) {
 // Extensions returns the usage below d for each file name extension.
 func (d *Dir) Extensions(o Order) []Row {
 	sums := map[string]*Totals{}
-	seen := set.New[*link]()
+	seen := set.New[Key]()
 	d.Walk(func(d *Dir) bool {
-		for i := range d.Files {
-			f := &d.Files[i]
+		for f := range d.Files {
 			ext := extension(f.Name)
 			t := sums[ext]
 			if t == nil {
@@ -203,15 +200,14 @@ func (d *Dir) Extensions(o Order) []Row {
 				sums[strings.Clone(ext)] = t
 			}
 			t.Files++
-			if f.link != nil && seen.Contains(f.link) {
+			if f.Multi && seen.Contains(Key{d.Dev, f.Ino}) {
 				continue
 			}
-			if f.link != nil {
-				seen.Add(f.link)
+			if f.Multi {
+				seen.Add(Key{d.Dev, f.Ino})
 			}
-			blocks, size := f.Usage()
-			t.Blocks += blocks
-			t.Size += size
+			t.Blocks += f.Blocks
+			t.Size += f.Size
 		}
 		return true
 	})

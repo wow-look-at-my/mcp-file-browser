@@ -1,7 +1,6 @@
 package server
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -13,11 +12,10 @@ import (
 
 func TestEveryStaleAnswerSaysSo(t *testing.T) {
 	for want, v := range map[string]engine.View{
-		"reports changes late":        {Info: engine.Info{Late: true}},
-		"dropped change events":       {Info: engine.Info{Lost: true}},
-		"no live updates (no kernel)": {Info: engine.Info{WatchError: errors.New("no kernel")}},
-		"max_user_marks":              {Info: engine.Info{LimitReached: true}},
-		"has no watcher":              {Dir: &tree.Dir{Unwatched: true}},
+		"reports changes late":            {Info: engine.Info{Late: true}},
+		"dropped change events":           {Info: engine.Info{Lost: true}},
+		"missing in these totals: no nfs": {Missing: []string{"no nfs"}},
+		"may not read this directory":     {Dir: &tree.Dir{Unreadable: true}},
 	} {
 		if v.Dir == nil {
 			v.Dir = &tree.Dir{}

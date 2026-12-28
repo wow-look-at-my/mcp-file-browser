@@ -2,7 +2,7 @@
 
 An MCP server that gives an AI what `ncdu` gives you: fast answers about disk usage, without a new `du` for each question.
 
-The first call reads the whole drive with many threads. After that, answers come from memory, and a watcher on the whole drive keeps them current. The index goes away after a quiet period, which `--ttl` sets.
+The first question about a drive reads that drive with many threads, and no other drive. After that, answers come from memory, and a watcher keeps them current. A question about `/` reads every drive, all at the same time. While a scan runs, the answer says how far it is. The index goes away after a quiet period, which `--ttl` sets.
 
 ## Install
 
@@ -16,6 +16,12 @@ On macOS with Apple silicon:
 
 ```bash
 brew tap pazer/build https://brew.pazer.build/tap.git && brew install pazer/build/mcp-file-browser
+```
+
+On Linux, set up the drive watcher one time. This asks for your sudo password:
+
+```bash
+mcp-file-browser install
 ```
 
 Then add it to Claude Code:
@@ -57,9 +63,19 @@ mcp-file-browser serve --ttl 1h --exclude /mnt/backup
 
 ## How current are the answers?
 
-- **Linux:** every change that finished before the question is in the answer. This works with and without root. Without root, the kernel limits how many directories one user can watch. An answer says so when the limit is reached, and `sudo sysctl fs.fanotify.max_user_marks=2000000` raises it. The server needs Linux 5.13 or later without root.
-- **macOS:** the same, except that a write shows when the file closes.
-- **Anything unwatched**, such as a network drive, is scanned again every minute. An answer from such a directory gives its age.
+Every change that finished before the question is in the answer. On macOS, a write shows when the file closes.
+
+One watch covers a whole drive. A drive that cannot be watched, such as some network drives, gets no index. An answer names each drive that it leaves out.
+
+## What runs as root?
+
+Linux lets only root watch a whole drive. So `mcp-file-browser install` puts a helper at `/usr/lib/mcp-file-browser/watch` and lets you start it with sudo, without a password.
+
+- The server runs as you. It reads what you can read, and nothing more.
+- The helper reports which paths changed. It leaves out every directory that you cannot list. It writes no files.
+- The sudo rule allows only this command. Only root can change the helper.
+
+Run `mcp-file-browser install` again after an update when the server asks for it. `mcp-file-browser install --remove` takes everything away. macOS needs none of this.
 
 Memory filesystems, network drives, image mounts and bind mounts are not part of the totals of `/`. Ask for their path, and they get an index of their own.
 

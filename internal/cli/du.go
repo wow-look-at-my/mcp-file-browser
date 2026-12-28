@@ -21,6 +21,8 @@ var duCmd = &cobra.Command{
 		if len(args) == 1 && !cmd.Flags().Changed("root") {
 			options.Root = args[0]
 		}
+		options.MaxWait = 0 // A person can watch and interrupt it.
+		options.Once = true
 		e, err := newEngine()
 		if err != nil {
 			return err

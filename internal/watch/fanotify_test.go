@@ -2,13 +2,9 @@ package watch
 
 import (
 	"encoding/binary"
-	"os"
-	"runtime"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 )
 
@@ -56,37 +52,6 @@ func TestParseReportsDamageAsLoss(t *testing.T) {
 		_, lost := collect(b)
 		assert.True(t, lost, name)
 	}
-}
-
-func TestDirectoryMark(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("only fanotify has marks")
-	}
-	dir := t.TempDir()
-	w, err := Open(dir)
-	require.NoError(t, err)
-	defer w.Close()
-	var st unix.Stat_t
-	require.NoError(t, unix.Lstat(dir, &st))
-	mark, err := w.MarkDir(dir, uint64(st.Dev))
-	require.NoError(t, err)
-	require.NotEmpty(t, mark)
-	require.NoError(t, os.WriteFile(dir+"/f", []byte("x"), 0o644))
-	require.NoError(t, os.Mkdir(dir+"/d", 0o755))
-
-	select {
-	case <-w.Signal():
-	case <-time.After(5 * time.Second):
-		require.Fail(t, "no signal")
-	}
-	c := w.Take()
-	assert.False(t, c.Lost)
-	assert.Equal(t, map[Dir]map[string]bool{{Mark: mark}: {"f": false, "d": true}}, c.Dirs)
-	assert.Empty(t, w.Take().Dirs)
-	assert.False(t, w.LimitReached())
-
-	_, err = w.MarkDir(dir+"/none", uint64(st.Dev))
-	require.ErrorIs(t, err, unix.ENOENT)
 }
 
 func TestTooManyPendingEntriesIsALoss(t *testing.T) {

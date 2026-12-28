@@ -27,26 +27,6 @@ tests:
 			- "%  big/  (1 files)"
 			- "293.0 KiB"
 
-	- desc: the server sees a new file and a deleted file between calls
-	  timeout: 60s
-	  cmd: |
-		. {shared.request.sh}
-		d=$(mktemp -d); mkdir -p "$d/tree/logs"; out="$d/out"; : > "$out"
-		{
-			hello; call 1 disk_usage '{}'; answered 1 "$out"
-			head -c 5242880 /dev/zero > "$d/tree/logs/new.log"
-			call 2 find_largest '{"name":"*.log"}'; answered 2 "$out"
-			rm "$d/tree/logs/new.log"
-			call 3 find_largest '{"name":"*.log"}'; answered 3 "$out"
-		} | "${GO_TOOLCHAIN_DATS_BUILD_DIR:-build}/mcp-file-browser" serve --root "$d/tree" > "$out"
-		grep -o '"id":[123]\|0 files\|[0-9] matches below' "$out" | tr '\n' ' '
-	  outputs:
-		stdout:
-			- '"id":1'
-			- "0 files"
-			- "1 matches below"
-			- "0 matches below"
-
 	- desc: the server lists its tools
 	  cmd: |
 		. {shared.request.sh}

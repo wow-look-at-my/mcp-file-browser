@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/wow-look-at-my/mcp-file-browser/internal/engine"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/tree"
@@ -91,21 +90,16 @@ func orderValue(o tree.Order, t tree.Totals) int64 {
 // caveats writes what makes the answer less than current. It writes nothing
 // for an index that a watcher keeps complete.
 func caveats(b *strings.Builder, v engine.View) {
-	age := time.Since(v.Info.ScannedAt).Round(time.Second)
 	if v.Info.Late {
 		b.WriteString("WARNING: the system reports changes late. A change of the last seconds can be missing.\n")
 	}
 	if v.Info.Lost {
-		fmt.Fprintf(b, "WARNING: the kernel dropped change events. These numbers can be wrong until the running scan ends.\n")
+		b.WriteString("WARNING: the kernel dropped change events. These numbers can be wrong until the running scan ends.\n")
 	}
-	if v.Info.WatchError != nil {
-		fmt.Fprintf(b, "WARNING: no live updates (%v). This is the state from %s ago. Use status with rescan for a new one.\n", v.Info.WatchError, age)
-		return
+	if v.Dir.Unreadable {
+		b.WriteString("WARNING: the server may not read this directory, so its contents are unknown.\n")
 	}
-	if v.Dir.Unwatched {
-		fmt.Fprintf(b, "WARNING: this directory has no watcher. Totals of its subdirectories are from %s ago.\n", age)
-	}
-	if v.Info.LimitReached {
-		b.WriteString("WARNING: too few fanotify marks to watch every directory. Raise /proc/sys/fs/fanotify/max_user_marks, or run the server as root.\n")
+	for _, why := range v.Missing {
+		fmt.Fprintf(b, "WARNING: a drive is missing in these totals: %s\n", why)
 	}
 }
