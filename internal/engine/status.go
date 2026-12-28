@@ -23,9 +23,9 @@ type Info struct {
 
 func (s *session) info(r *rooted) Info {
 	return Info{
-		ScannedAt:    r.scannedAt,
-		Lost:         s.stale.Load(),
-		Late:         s.late.Load(),
+		ScannedAt: r.scannedAt,
+		Lost:      s.stale.Load(),
+		Late:      s.late.Load(),
 	}
 }
 

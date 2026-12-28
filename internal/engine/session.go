@@ -40,8 +40,8 @@ type session struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	watcher  watch.Watcher // nil for Options.Once
-	broken   atomic.Pointer[error] // why the watcher died
+	watcher watch.Watcher         // nil for Options.Once
+	broken  atomic.Pointer[error] // why the watcher died
 
 	// writer holds one token. Its owner alone may change the trees.
 	writer   chan struct{}
@@ -173,7 +173,6 @@ func (s *session) sleep(d time.Duration) bool {
 		return true
 	}
 }
-
 
 func countDirs(root *tree.Dir, match func(*tree.Dir) bool) int64 {
 	var n int64

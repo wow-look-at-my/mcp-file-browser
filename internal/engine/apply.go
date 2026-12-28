@@ -91,4 +91,3 @@ func (s *session) apply(r *rooted, d *tree.Dir, path string, names map[string]bo
 	r.tree.Apply(d, u)
 	s.mu.Unlock()
 }
-

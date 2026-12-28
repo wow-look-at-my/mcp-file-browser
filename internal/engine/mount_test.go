@@ -21,24 +21,24 @@ func mountTmpfs(t *testing.T, path string) {
 
 func TestMountsMoveInAndOut(t *testing.T) {
 	opt := testOptions(t.TempDir())
-		root := opt.Root
-		write(t, root+"/m/under", 10)
-		write(t, root+"/top", 10)
-		e := start(t, opt)
-		assert.Equal(t, int64(2), total(t, e, "").Files)
+	root := opt.Root
+	write(t, root+"/m/under", 10)
+	write(t, root+"/top", 10)
+	e := start(t, opt)
+	assert.Equal(t, int64(2), total(t, e, "").Files)
 
-		mountTmpfs(t, root+"/m")
-		write(t, root+"/m/a", 10)
-		write(t, root+"/m/b", 10)
-		write(t, root+"/m/c", 10)
-		assert.Equal(t, int64(3), total(t, e, root+"/m").Files, "a query for the mount indexes it")
-		assert.Equal(t, int64(1), total(t, e, "").Files, "memory is no part of the drive")
-		require.NoError(t, os.Remove(root+"/m/a"))
-		assert.Equal(t, int64(2), total(t, e, root+"/m").Files)
+	mountTmpfs(t, root+"/m")
+	write(t, root+"/m/a", 10)
+	write(t, root+"/m/b", 10)
+	write(t, root+"/m/c", 10)
+	assert.Equal(t, int64(3), total(t, e, root+"/m").Files, "a query for the mount indexes it")
+	assert.Equal(t, int64(1), total(t, e, "").Files, "memory is no part of the drive")
+	require.NoError(t, os.Remove(root+"/m/a"))
+	assert.Equal(t, int64(2), total(t, e, root+"/m").Files)
 
-		require.NoError(t, unix.Unmount(root+"/m", 0), "the index must not keep a filesystem busy")
-		assert.Equal(t, int64(2), total(t, e, "").Files)
-		assert.Equal(t, int64(1), total(t, e, root+"/m").Files)
+	require.NoError(t, unix.Unmount(root+"/m", 0), "the index must not keep a filesystem busy")
+	assert.Equal(t, int64(2), total(t, e, "").Files)
+	assert.Equal(t, int64(1), total(t, e, root+"/m").Files)
 }
 
 func TestUnreadableDirectory(t *testing.T) {

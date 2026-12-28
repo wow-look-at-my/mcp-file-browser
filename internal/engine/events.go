@@ -10,7 +10,6 @@ import (
 	fstree "github.com/wow-look-at-my/go-fs-tree-fast"
 )
 
-
 // maxHeld bounds the changes that wait for a running scan. More counts as lost events.
 const maxHeld = 1 << 20
 

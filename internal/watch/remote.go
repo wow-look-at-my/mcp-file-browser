@@ -64,9 +64,9 @@ func startHelper(command []string) (Watcher, error) {
 		return nil, fmt.Errorf("socketpair: %w", err)
 	}
 	there := os.NewFile(uintptr(fds[1]), "helper")
-	defer there.Close()
 	if err := unix.SetNonblock(fds[0], true); err != nil { // Close must end a Read.
 		unix.Close(fds[0])
+		there.Close()
 		return nil, err
 	}
 	here := os.NewFile(uintptr(fds[0]), "helper")
@@ -74,7 +74,9 @@ func startHelper(command []string) (Watcher, error) {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir = "/"
 	cmd.Stdin, cmd.Stderr = there, &stderr
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	there.Close() // Only then does the end of the helper end the connection.
+	if err != nil {
 		here.Close()
 		return nil, err
 	}

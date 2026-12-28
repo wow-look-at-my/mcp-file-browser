@@ -37,77 +37,77 @@ func realPath(t *testing.T, path string) string {
 
 func TestAQuestionReadsOnlyItsOwnDrive(t *testing.T) {
 	opt := testOptions(t.TempDir())
-		drives(t, &opt, "mnt/a", "mnt/b", "mnt/b/inner")
-		write(t, opt.Root+"/home/x", 10)
-		e := start(t, opt)
-		root := e.opt.Root
+	drives(t, &opt, "mnt/a", "mnt/b", "mnt/b/inner")
+	write(t, opt.Root+"/home/x", 10)
+	e := start(t, opt)
+	root := e.opt.Root
 
-		assert.Equal(t, int64(1), total(t, e, root+"/mnt/a").Files)
-		st, _ := e.Status()
-		require.Len(t, st.Trees, 1)
-		assert.Equal(t, root+"/mnt/a", st.Trees[0].Root)
-		assert.Equal(t, []string{root, root + "/mnt/b", root + "/mnt/b/inner"}, st.Unread)
+	assert.Equal(t, int64(1), total(t, e, root+"/mnt/a").Files)
+	st, _ := e.Status()
+	require.Len(t, st.Trees, 1)
+	assert.Equal(t, root+"/mnt/a", st.Trees[0].Root)
+	assert.Equal(t, []string{root, root + "/mnt/b", root + "/mnt/b/inner"}, st.Unread)
 
-		assert.Equal(t, int64(1), total(t, e, root+"/home").Files)
-		st, _ = e.Status()
-		assert.Len(t, st.Trees, 2, "a directory of the root filesystem needs no other drive")
+	assert.Equal(t, int64(1), total(t, e, root+"/home").Files)
+	st, _ = e.Status()
+	assert.Len(t, st.Trees, 2, "a directory of the root filesystem needs no other drive")
 
-		assert.Equal(t, int64(2), total(t, e, root+"/mnt/b").Files, "a drive includes the drive mounted in it")
-		assert.Equal(t, int64(3), total(t, e, root+"/mnt").Files)
-		st, _ = e.Status()
-		require.Len(t, st.Trees, 1, "the drives joined the tree around them")
-		assert.Equal(t, []string{root + "/mnt/a", root + "/mnt/b", root + "/mnt/b/inner"}, st.Trees[0].Joined)
-		assert.Empty(t, st.Unread)
+	assert.Equal(t, int64(2), total(t, e, root+"/mnt/b").Files, "a drive includes the drive mounted in it")
+	assert.Equal(t, int64(3), total(t, e, root+"/mnt").Files)
+	st, _ = e.Status()
+	require.Len(t, st.Trees, 1, "the drives joined the tree around them")
+	assert.Equal(t, []string{root + "/mnt/a", root + "/mnt/b", root + "/mnt/b/inner"}, st.Trees[0].Joined)
+	assert.Empty(t, st.Unread)
 
-		write(t, root+"/mnt/b/inner/new", 10)
-		require.NoError(t, os.Remove(root+"/mnt/a/f"))
-		assert.Equal(t, int64(4), total(t, e, "").Files, "events reach a joined drive")
-		whole := opt
-		whole.readMounts = mounts.Read
-		assert.Equal(t, snapshot(t, start(t, whole)), snapshot(t, e), "joined drives add up like one scan")
+	write(t, root+"/mnt/b/inner/new", 10)
+	require.NoError(t, os.Remove(root+"/mnt/a/f"))
+	assert.Equal(t, int64(4), total(t, e, "").Files, "events reach a joined drive")
+	whole := opt
+	whole.readMounts = mounts.Read
+	assert.Equal(t, snapshot(t, start(t, whole)), snapshot(t, e), "joined drives add up like one scan")
 
-		require.NoError(t, e.Rescan(t.Context(), nil))
-		assert.Equal(t, int64(4), total(t, e, "").Files)
-		st, _ = e.Status()
-		assert.Len(t, st.Trees, 1)
+	require.NoError(t, e.Rescan(t.Context(), nil))
+	assert.Equal(t, int64(4), total(t, e, "").Files)
+	st, _ = e.Status()
+	assert.Len(t, st.Trees, 1)
 }
 
 // TestChangesOnADriveThatIsBeingRead holds one scan open while queries of
 // another drive take events off the watcher.
 func TestChangesOnADriveThatIsBeingRead(t *testing.T) {
 	opt := testOptions(t.TempDir())
-		drives(t, &opt, "a", "b")
-		e := start(t, opt)
-		root := e.opt.Root
-		total(t, e, root+"/a")
+	drives(t, &opt, "a", "b")
+	e := start(t, opt)
+	root := e.opt.Root
+	total(t, e, root+"/a")
 
-		s := e.session
-		s.lock()
-		slow := newTask(root + "/b")
-		s.scans[slow.root] = slow
-		watchErr := s.watch(slow.root)
-		skips := s.skipped(slow.root)
-		s.unlock()
-		require.NoError(t, watchErr)
-		r, err := s.scanRoot(slow.root, skips, &slow.entries)
-		require.NoError(t, err)
+	s := e.session
+	s.lock()
+	slow := newTask(root + "/b")
+	s.scans[slow.root] = slow
+	watchErr := s.watch(slow.root)
+	skips := s.skipped(slow.root)
+	s.unlock()
+	require.NoError(t, watchErr)
+	r, err := s.scanRoot(slow.root, skips, &slow.entries)
+	require.NoError(t, err)
 
-		write(t, root+"/b/late", 10)
-		write(t, root+"/a/other", 10)
-		assert.Equal(t, int64(2), total(t, e, root+"/a").Files, "another drive answers meanwhile")
-		s.lock()
-		assert.NotEmpty(t, s.held)
-		s.unlock()
+	write(t, root+"/b/late", 10)
+	write(t, root+"/a/other", 10)
+	assert.Equal(t, int64(2), total(t, e, root+"/a").Files, "another drive answers meanwhile")
+	s.lock()
+	assert.NotEmpty(t, s.held)
+	s.unlock()
 
-		s.running.Add(1)
-		s.finish(slow, r, nil)
-		s.taskMu.Lock()
-		s.tasks[slow.root] = slow
-		s.taskMu.Unlock()
-		close(slow.done)
-		s.mu.RLock()
-		assert.NotNil(t, r.tree.Root.File("late"))
-		s.mu.RUnlock()
+	s.running.Add(1)
+	s.finish(slow, r, nil)
+	s.taskMu.Lock()
+	s.tasks[slow.root] = slow
+	s.taskMu.Unlock()
+	close(slow.done)
+	s.mu.RLock()
+	assert.NotNil(t, r.tree.Root.File("late"))
+	s.mu.RUnlock()
 }
 
 func TestTooManyHeldChangesStartAScan(t *testing.T) {

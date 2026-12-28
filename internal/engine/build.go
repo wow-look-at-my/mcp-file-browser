@@ -100,7 +100,6 @@ func (s *session) scanRoot(root string, skips []string, entries *atomic.Int64) (
 	return &rooted{tree: tree.New(d), joined: set.New[string](), scannedAt: start, took: time.Since(start)}, nil
 }
 
-
 // watch puts the filesystem at path under the watcher. That must come before the
 // first read of the filesystem. Without it there is no index.
 func (s *session) watch(path string) error {

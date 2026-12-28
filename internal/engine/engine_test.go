@@ -70,133 +70,131 @@ func total(t *testing.T, e *Engine, path string) tree.Totals {
 	return got
 }
 
-
-
 func TestChangesShowInTheNextQuery(t *testing.T) {
 	opt := testOptions(t.TempDir())
-		root := opt.Root
-		write(t, root+"/a/b/one", 100_000)
-		write(t, root+"/a/two", 50_000)
-		e := start(t, opt)
-		before := total(t, e, root)
-		assert.Equal(t, int64(2), before.Files)
-		assert.Equal(t, int64(2), before.Dirs)
+	root := opt.Root
+	write(t, root+"/a/b/one", 100_000)
+	write(t, root+"/a/two", 50_000)
+	e := start(t, opt)
+	before := total(t, e, root)
+	assert.Equal(t, int64(2), before.Files)
+	assert.Equal(t, int64(2), before.Dirs)
 
-		write(t, root+"/a/b/c/three", 200_000)
-		after := total(t, e, root)
-		assert.Equal(t, int64(3), after.Files)
-		assert.Greater(t, after.Blocks, before.Blocks+199_000)
+	write(t, root+"/a/b/c/three", 200_000)
+	after := total(t, e, root)
+	assert.Equal(t, int64(3), after.Files)
+	assert.Greater(t, after.Blocks, before.Blocks+199_000)
 
-		f, err := os.OpenFile(root+"/a/two", os.O_APPEND|os.O_WRONLY, 0)
-		require.NoError(t, err)
-		_, err = f.Write(make([]byte, 1_000_000))
-		require.NoError(t, err)
-		if runtime.GOOS != "darwin" { // macOS reports a write when the file closes.
-			assert.Equal(t, after.Size+1_000_000, total(t, e, root).Size, "a file that is still open for writing")
-		}
-		require.NoError(t, f.Close())
-		assert.Equal(t, after.Size+1_000_000, total(t, e, root).Size)
+	f, err := os.OpenFile(root+"/a/two", os.O_APPEND|os.O_WRONLY, 0)
+	require.NoError(t, err)
+	_, err = f.Write(make([]byte, 1_000_000))
+	require.NoError(t, err)
+	if runtime.GOOS != "darwin" { // macOS reports a write when the file closes.
+		assert.Equal(t, after.Size+1_000_000, total(t, e, root).Size, "a file that is still open for writing")
+	}
+	require.NoError(t, f.Close())
+	assert.Equal(t, after.Size+1_000_000, total(t, e, root).Size)
 
-		require.NoError(t, os.RemoveAll(root+"/a/b"))
-		gone := total(t, e, root)
-		assert.Equal(t, int64(1), gone.Files)
-		assert.Equal(t, int64(1), gone.Dirs)
+	require.NoError(t, os.RemoveAll(root+"/a/b"))
+	gone := total(t, e, root)
+	assert.Equal(t, int64(1), gone.Files)
+	assert.Equal(t, int64(1), gone.Dirs)
 }
 
 func TestReplacedDirectoryIsReadAgain(t *testing.T) {
 	opt := testOptions(t.TempDir())
-		root := opt.Root
-		write(t, root+"/d/sub/old", 10_000)
-		e := start(t, opt)
-		for i := range 20 {
-			require.NoError(t, os.RemoveAll(root+"/d"))
-			write(t, fmt.Sprintf("%s/d/sub/new%d", root, i), 20_000)
-			assert.Equal(t, snapshot(t, start(t, opt)), snapshot(t, e))
-		}
+	root := opt.Root
+	write(t, root+"/d/sub/old", 10_000)
+	e := start(t, opt)
+	for i := range 20 {
+		require.NoError(t, os.RemoveAll(root+"/d"))
+		write(t, fmt.Sprintf("%s/d/sub/new%d", root, i), 20_000)
+		assert.Equal(t, snapshot(t, start(t, opt)), snapshot(t, e))
+	}
 }
 
 func TestHardLinksCountOnce(t *testing.T) {
 	opt := testOptions(t.TempDir())
-		root := opt.Root
-		write(t, root+"/a/file", 1_000_000)
-		require.NoError(t, os.Mkdir(root+"/b", 0o755))
-		e := start(t, opt)
-		before := total(t, e, root)
+	root := opt.Root
+	write(t, root+"/a/file", 1_000_000)
+	require.NoError(t, os.Mkdir(root+"/b", 0o755))
+	e := start(t, opt)
+	before := total(t, e, root)
 
-		require.NoError(t, os.Link(root+"/a/file", root+"/b/file"))
-		linked := total(t, e, root)
-		assert.InDelta(t, before.Size, linked.Size, 100_000, "the second name adds no bytes to the common parent")
-		assert.Equal(t, before.Files+1, linked.Files)
-		assert.Greater(t, total(t, e, root+"/b").Size, int64(1_000_000), "each directory shows the file by itself")
+	require.NoError(t, os.Link(root+"/a/file", root+"/b/file"))
+	linked := total(t, e, root)
+	assert.InDelta(t, before.Size, linked.Size, 100_000, "the second name adds no bytes to the common parent")
+	assert.Equal(t, before.Files+1, linked.Files)
+	assert.Greater(t, total(t, e, root+"/b").Size, int64(1_000_000), "each directory shows the file by itself")
 
-		require.NoError(t, os.Remove(root+"/a/file"))
-		assert.Less(t, total(t, e, root+"/a").Size, int64(1_000_000))
-		assert.Greater(t, total(t, e, root).Size, int64(1_000_000), "one name still holds the bytes")
+	require.NoError(t, os.Remove(root+"/a/file"))
+	assert.Less(t, total(t, e, root+"/a").Size, int64(1_000_000))
+	assert.Greater(t, total(t, e, root).Size, int64(1_000_000), "one name still holds the bytes")
 }
 
 // TestRandomChanges compares the live index with a new scan of the same disk.
 func TestRandomChanges(t *testing.T) {
 	opt := testOptions(t.TempDir())
-		root := opt.Root
-		rng := rand.New(rand.NewPCG(1, 2))
-		dirs := []string{root}
-		for i := range 40 {
-			d := filepath.Join(dirs[rng.IntN(len(dirs))], fmt.Sprintf("d%d", i))
-			require.NoError(t, os.Mkdir(d, 0o755))
-			dirs = append(dirs, d)
-		}
-		e := start(t, opt)
-		pick := func() string { return dirs[rng.IntN(len(dirs))] }
-		name := func(kind string) string { return filepath.Join(pick(), fmt.Sprintf("%s%d", kind, rng.IntN(12))) }
+	root := opt.Root
+	rng := rand.New(rand.NewPCG(1, 2))
+	dirs := []string{root}
+	for i := range 40 {
+		d := filepath.Join(dirs[rng.IntN(len(dirs))], fmt.Sprintf("d%d", i))
+		require.NoError(t, os.Mkdir(d, 0o755))
+		dirs = append(dirs, d)
+	}
+	e := start(t, opt)
+	pick := func() string { return dirs[rng.IntN(len(dirs))] }
+	name := func(kind string) string { return filepath.Join(pick(), fmt.Sprintf("%s%d", kind, rng.IntN(12))) }
 
-		// Many of these fail because an earlier change took the path away.
-		// Only the state of the disk afterwards matters.
-		for round := range 40 {
-			for range 60 {
-				switch rng.IntN(8) {
-				case 0, 1, 2:
-					_ = os.WriteFile(name("f"), make([]byte, rng.IntN(40_000)), 0o644)
-				case 3:
-					_ = os.Remove(name("f"))
-				case 4:
-					_ = os.Link(name("f"), name("f"))
-				case 5:
-					_ = os.Rename(name("f"), name("f"))
-				case 6:
-					_ = os.Rename(pick(), name("m"))
-				case 7:
-					_ = os.MkdirAll(pick(), 0o755)
-				}
+	// Many of these fail because an earlier change took the path away.
+	// Only the state of the disk afterwards matters.
+	for round := range 40 {
+		for range 60 {
+			switch rng.IntN(8) {
+			case 0, 1, 2:
+				_ = os.WriteFile(name("f"), make([]byte, rng.IntN(40_000)), 0o644)
+			case 3:
+				_ = os.Remove(name("f"))
+			case 4:
+				_ = os.Link(name("f"), name("f"))
+			case 5:
+				_ = os.Rename(name("f"), name("f"))
+			case 6:
+				_ = os.Rename(pick(), name("m"))
+			case 7:
+				_ = os.MkdirAll(pick(), 0o755)
 			}
-			if round%7 == 6 {
-				_ = os.RemoveAll(dirs[1+rng.IntN(len(dirs)-1)])
-			}
-			live := snapshot(t, e)
-			require.Equal(t, snapshot(t, start(t, opt)), live, "round %d", round)
-			out, err := exec.Command("du", "-sk", root).Output()
-			require.NoError(t, err)
-			require.Equal(t, fmt.Sprintf("%d\t%s\n", total(t, e, "").Blocks/1024, root), string(out), "round %d", round)
 		}
+		if round%7 == 6 {
+			_ = os.RemoveAll(dirs[1+rng.IntN(len(dirs)-1)])
+		}
+		live := snapshot(t, e)
+		require.Equal(t, snapshot(t, start(t, opt)), live, "round %d", round)
+		out, err := exec.Command("du", "-sk", root).Output()
+		require.NoError(t, err)
+		require.Equal(t, fmt.Sprintf("%d\t%s\n", total(t, e, "").Blocks/1024, root), string(out), "round %d", round)
+	}
 }
 
 func TestChangesDuringTheScan(t *testing.T) {
 	opt := testOptions(t.TempDir())
-		root := opt.Root
+	root := opt.Root
+	for i := range 300 {
+		write(t, fmt.Sprintf("%s/d%d/f", root, i), 10)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
 		for i := range 300 {
-			write(t, fmt.Sprintf("%s/d%d/f", root, i), 10)
+			_ = os.WriteFile(fmt.Sprintf("%s/d%d/f", root, i), make([]byte, 9000), 0o644)
+			_ = os.MkdirAll(fmt.Sprintf("%s/d%d/x/y", root, i), 0o755)
 		}
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			for i := range 300 {
-				_ = os.WriteFile(fmt.Sprintf("%s/d%d/f", root, i), make([]byte, 9000), 0o644)
-				_ = os.MkdirAll(fmt.Sprintf("%s/d%d/x/y", root, i), 0o755)
-			}
-		}()
-		e := start(t, opt)
-		snapshot(t, e)
-		<-done
-		assert.Equal(t, snapshot(t, start(t, opt)), snapshot(t, e))
+	}()
+	e := start(t, opt)
+	snapshot(t, e)
+	<-done
+	assert.Equal(t, snapshot(t, start(t, opt)), snapshot(t, e))
 }
 
 func TestIndexExpiresAfterTheLastQuery(t *testing.T) {
@@ -215,7 +213,6 @@ func TestIndexExpiresAfterTheLastQuery(t *testing.T) {
 	write(t, opt.Root+"/later", 10)
 	assert.Equal(t, int64(1), total(t, e, "").Files)
 }
-
 
 func TestLostEventsStartAScan(t *testing.T) {
 	opt := testOptions(t.TempDir())
@@ -252,17 +249,17 @@ func TestMaxWaitAnswersBeforeTheScanEnds(t *testing.T) {
 
 func TestExcludesHoldForNewEntries(t *testing.T) {
 	opt := testOptions(t.TempDir())
-		opt.Excludes = []string{"skip", "*.tmp"}
-		write(t, opt.Root+"/skip/a", 10)
-		write(t, opt.Root+"/keep/a", 10)
-		e := start(t, opt)
-		assert.Equal(t, int64(1), total(t, e, "").Files)
-		write(t, opt.Root+"/skip/b", 10)
-		write(t, opt.Root+"/keep/skip/b", 10)
-		write(t, opt.Root+"/keep/x.tmp", 10)
-		assert.Equal(t, int64(1), total(t, e, "").Files)
-		err := e.Query(context.Background(), opt.Root+"/skip", nil, nil)
-		require.ErrorContains(t, err, "excluded")
+	opt.Excludes = []string{"skip", "*.tmp"}
+	write(t, opt.Root+"/skip/a", 10)
+	write(t, opt.Root+"/keep/a", 10)
+	e := start(t, opt)
+	assert.Equal(t, int64(1), total(t, e, "").Files)
+	write(t, opt.Root+"/skip/b", 10)
+	write(t, opt.Root+"/keep/skip/b", 10)
+	write(t, opt.Root+"/keep/x.tmp", 10)
+	assert.Equal(t, int64(1), total(t, e, "").Files)
+	err := e.Query(context.Background(), opt.Root+"/skip", nil, nil)
+	require.ErrorContains(t, err, "excluded")
 }
 
 func TestQueryErrors(t *testing.T) {
