@@ -14,6 +14,7 @@ import (
 	"time"
 
 	fstree "github.com/wow-look-at-my/go-fs-tree-fast"
+	"github.com/wow-look-at-my/mcp-file-browser/internal/mounts"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/tree"
 )
 
@@ -30,6 +31,8 @@ type Options struct {
 	Workers int
 	// PerDirectory turns filesystem marks off, as if the process had no privileges.
 	PerDirectory bool
+	// readMounts replaces mounts.Read in tests.
+	readMounts func() (mounts.Table, error)
 }
 
 // IndexingError means that the scan still runs. The same query succeeds later.
@@ -69,6 +72,9 @@ func New(opt Options) (*Engine, error) {
 		return nil, err
 	}
 	opt.Root = root
+	if opt.readMounts == nil {
+		opt.readMounts = mounts.Read
+	}
 	return &Engine{opt: opt}, nil
 }
 

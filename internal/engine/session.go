@@ -76,7 +76,7 @@ type session struct {
 }
 
 func newSession(opt Options) (*session, error) {
-	table, err := mounts.Read()
+	table, err := opt.readMounts()
 	if err != nil {
 		return nil, fmt.Errorf("read the mount table: %w", err)
 	}

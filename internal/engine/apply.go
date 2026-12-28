@@ -195,7 +195,7 @@ func (s *session) relist(r *rooted, d *tree.Dir, path string) {
 
 // updateMounts applies mounts and unmounts since the last call.
 func (s *session) updateMounts() {
-	table, err := mounts.Read()
+	table, err := s.opt.readMounts()
 	if err != nil {
 		log.Printf("read the mount table: %v", err)
 		return
