@@ -18,7 +18,12 @@ permissions:
 
 jobs:
   test:
-    runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Linux and macOS have different watchers.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       # Older versions cannot clone a repository with SHA-256 objects, such as this one.
       - uses: actions/checkout@v7

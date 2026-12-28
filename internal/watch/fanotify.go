@@ -1,7 +1,8 @@
+// fanotify.go holds fanotify.
+
 package watch
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
