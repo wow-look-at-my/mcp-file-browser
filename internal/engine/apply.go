@@ -51,6 +51,7 @@ func (s *session) applyEvents() {
 		return
 	}
 	c := s.watcher.Take()
+	s.late.Store(c.Late)
 	if c.Lost && !s.stale.Swap(true) {
 		log.Print("the kernel dropped events; scan again")
 		s.requestRescan()

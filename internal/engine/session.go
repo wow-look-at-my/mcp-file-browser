@@ -57,6 +57,7 @@ type session struct {
 	scanning atomic.Bool
 	entries  atomic.Int64
 	stale    atomic.Bool // events were lost, and the next scan repairs it
+	late     atomic.Bool // the newest events were not in the last answer of the watcher
 	kick     chan struct{}
 
 	// marks finds a directory by its mark. Only the writer uses it.

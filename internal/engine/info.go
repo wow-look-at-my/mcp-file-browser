@@ -21,6 +21,8 @@ type Info struct {
 	LimitReached bool
 	// Lost is true when changes are missing until the running scan ends.
 	Lost bool
+	// Late is true when the newest changes can still be missing.
+	Late bool
 	// Scanning is true while a new scan replaces the one behind this answer.
 	Scanning bool
 	Skipped  []mounts.Mount
@@ -39,6 +41,7 @@ func (s *session) info(r *rooted) Info {
 		WatchError:   s.watchErr,
 		LimitReached: s.watcher != nil && s.watcher.LimitReached(),
 		Lost:         s.stale.Load(),
+		Late:         s.late.Load(),
 		Scanning:     s.scanning.Load(),
 		Skipped:      skip,
 		tree:         r.tree,

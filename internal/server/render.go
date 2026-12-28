@@ -92,6 +92,9 @@ func orderValue(o tree.Order, t tree.Totals) int64 {
 // for an index that a watcher keeps complete.
 func caveats(b *strings.Builder, v engine.View) {
 	age := time.Since(v.Info.ScannedAt).Round(time.Second)
+	if v.Info.Late {
+		b.WriteString("WARNING: the system reports changes late. A change of the last seconds can be missing.\n")
+	}
 	if v.Info.Lost {
 		fmt.Fprintf(b, "WARNING: the kernel dropped change events. These numbers can be wrong until the running scan ends.\n")
 	}

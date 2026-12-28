@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -112,8 +113,11 @@ func TestChangesShowInTheNextQuery(t *testing.T) {
 		require.NoError(t, err)
 		_, err = f.Write(make([]byte, 1_000_000))
 		require.NoError(t, err)
-		assert.Equal(t, after.Size+1_000_000, total(t, e, root).Size, "a file that is still open for writing")
+		if runtime.GOOS != "darwin" { // macOS reports a write when the file closes.
+			assert.Equal(t, after.Size+1_000_000, total(t, e, root).Size, "a file that is still open for writing")
+		}
 		require.NoError(t, f.Close())
+		assert.Equal(t, after.Size+1_000_000, total(t, e, root).Size)
 
 		require.NoError(t, os.RemoveAll(root+"/a/b"))
 		gone := total(t, e, root)
@@ -197,9 +201,9 @@ func TestRandomChanges(t *testing.T) {
 			}
 			live := snapshot(t, e)
 			require.Equal(t, snapshot(t, start(t, opt)), live, "round %d", round)
-			out, err := exec.Command("du", "-s", "-B1", root).Output()
+			out, err := exec.Command("du", "-sk", root).Output()
 			require.NoError(t, err)
-			require.Equal(t, fmt.Sprintf("%d\t%s\n", total(t, e, "").Blocks, root), string(out), "round %d", round)
+			require.Equal(t, fmt.Sprintf("%d\t%s\n", total(t, e, "").Blocks/1024, root), string(out), "round %d", round)
 		}
 	})
 }
@@ -345,9 +349,9 @@ func TestVirtualFilesystemsAreRefused(t *testing.T) {
 	s, err := e.acquire()
 	require.NoError(t, err)
 	defer e.release()
-	_, err = s.rootFor("/proc/1")
+	_, err = s.rootFor("/dev/none")
 	require.ErrorContains(t, err, "stores no files")
-	assert.True(t, strings.HasPrefix(err.Error(), "/proc"))
+	assert.True(t, strings.HasPrefix(err.Error(), "/dev"))
 
 	s.mu.Lock()
 	s.table.Mounts = []mounts.Mount{{Path: "/", Type: "ext4"}, {Path: "/dev", Type: "devtmpfs"}, {Path: "/dev/shm", Type: "tmpfs"}}

@@ -3,6 +3,7 @@ package watch
 import (
 	"encoding/binary"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -58,6 +59,9 @@ func TestParseReportsDamageAsLoss(t *testing.T) {
 }
 
 func TestDirectoryMark(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only fanotify has marks")
+	}
 	dir := t.TempDir()
 	w, err := Open(dir)
 	require.NoError(t, err)
