@@ -50,6 +50,24 @@ func TestNativeFindsTheHeaderOfThisMachine(t *testing.T) {
 	}
 }
 
+func TestRulesForSeveralUsers(t *testing.T) {
+	if _, err := exec.LookPath("visudo"); err != nil {
+		t.Skip("no sudo")
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(dir+"/src", append([]byte("\x7fELF"), make([]byte, 100)...), 0o755))
+	p := Place{Helper: dir + "/bin/watch", Sudoers: dir}
+	require.NoError(t, os.Mkdir(dir+"/bin", 0o755))
+	require.NoError(t, p.put(dir+"/src", 1000))
+	require.NoError(t, p.put(dir+"/src", 1001), "a second user, and an update")
+	require.NoError(t, p.Remove(1000))
+	assert.FileExists(t, p.Helper, "the other user still needs it")
+	require.NoError(t, p.Remove(1001))
+	assert.NoFileExists(t, p.Helper)
+	require.NoError(t, p.Remove(1001), "nothing is left to remove")
+	require.ErrorContains(t, onlyRootWrites(dir+"/none"), "no such file")
+}
+
 func TestInstallAndRemove(t *testing.T) {
 	if !asroot.Run(t) {
 		return
