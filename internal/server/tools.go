@@ -209,4 +209,3 @@ func (t *Tools) UsageByExtension(ctx context.Context, in ExtensionArgs, progress
 type StatusArgs struct {
 	Rescan bool `json:"rescan,omitempty" jsonschema:"read everything in the index again before the answer"`
 }
-

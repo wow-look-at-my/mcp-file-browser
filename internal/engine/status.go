@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	fstree "github.com/wow-look-at-my/go-fs-tree-fast"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/tree"
 )
@@ -71,9 +72,9 @@ func (e *Engine) Status() (Status, bool) {
 	st.Limited = s.watcher != nil && s.watcher.LimitReached()
 
 	s.taskMu.Lock()
-	started := map[string]bool{}
+	started := set.New[string]()
 	for root, t := range s.tasks {
-		started[root] = true
+		started.Add(root)
 		if !t.ready() {
 			st.Running = append(st.Running, indexing(root, []*task{t}))
 		}
@@ -97,12 +98,12 @@ func (e *Engine) Status() (Status, bool) {
 		if i == 0 && fstree.IsWithin(s.opt.Root, path) {
 			path = s.opt.Root
 		}
-		if !started[path] {
+		if !started.Contains(path) {
 			st.Unread = append(st.Unread, path)
 		}
 	}
 	for _, m := range skip {
-		if m.Usable() && !started[m.Path] {
+		if m.Usable() && !started.Contains(m.Path) {
 			st.Separate = append(st.Separate, m.Path+" ("+m.Type+")")
 		}
 	}
