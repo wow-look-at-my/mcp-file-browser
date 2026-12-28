@@ -57,7 +57,7 @@ func TestTools(t *testing.T) {
 		not  []string
 	}{
 		"usage":    {"disk_usage", nil, []string{"4.0 MiB", "big/  (2 files)", "top.log", "4 files, 3 directories"}, []string{"more.bin", "WARNING"}},
-		"depth":    {"disk_usage", map[string]any{"depth": 3}, []string{"      1.0 MiB", "    more.bin"}, nil},
+		"depth":    {"disk_usage", map[string]any{"depth": 3}, []string{"  25.0%    deep/", "%      more.bin"}, nil},
 		"limit":    {"disk_usage", map[string]any{"limit": 1}, []string{"... 2 more entries"}, []string{"top.log"}},
 		"min size": {"disk_usage", map[string]any{"min_size": "1M"}, []string{"top.log", "... 1 more entries"}, []string{"small"}},
 		"file":     {"disk_usage", map[string]any{"path": root + "/top.log"}, []string{"2.0 MiB on disk"}, nil},

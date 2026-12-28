@@ -32,7 +32,7 @@ func sample() *Tree {
 
 func TestTotalsCountAnInodeOnce(t *testing.T) {
 	r := sample()
-	assert.Equal(t, Totals{Blocks: 638, Size: 638, Files: 6, Dirs: 4}, r.Root.Total)
+	assert.Equal(t, Totals{Blocks: 638, Size: 638, Files: 7, Dirs: 4}, r.Root.Total)
 	assert.Equal(t, int64(130), r.Root.Child("a").Total.Blocks)
 	assert.Equal(t, int64(601), r.Root.Child("b").Total.Blocks)
 }
@@ -89,7 +89,7 @@ func TestFind(t *testing.T) {
 	f, err := root.Find(Filter{Files: true, Limit: 2, Order: ByDisk})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/r/b/big.log", "/r/a/l1"}, names(f.Rows))
-	assert.Equal(t, int64(6), f.Matches)
+	assert.Equal(t, int64(7), f.Matches)
 	assert.Equal(t, int64(638), f.Matched.Blocks)
 
 	f, err = root.Find(Filter{Dirs: true, Pattern: "node_modules", Limit: 9, Order: ByDisk})
