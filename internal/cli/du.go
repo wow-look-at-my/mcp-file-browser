@@ -22,6 +22,7 @@ var duCmd = &cobra.Command{
 			options.Root = args[0]
 		}
 		options.MaxWait = 0 // A person can watch and interrupt it.
+		options.Once = true
 		e, err := newEngine()
 		if err != nil {
 			return err

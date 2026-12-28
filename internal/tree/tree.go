@@ -50,8 +50,7 @@ type Dir struct {
 	Dev, Ino   uint64
 	Total      Totals
 	Unreadable bool
-	Unwatched  bool   // no watcher reports changes in the directory
-	Mark       string // the watcher's name for a directory it marked by itself
+	Batch      uint32 // the batch of changes that made the engine scan it, or zero
 	stamp      uint32
 }
 

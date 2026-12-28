@@ -24,8 +24,6 @@ const (
 	syncWait = 2 * time.Second
 	// progressEvery is the interval between progress reports to a waiting query.
 	progressEvery = 500 * time.Millisecond
-	// restFactor keeps repeated scans to a small share of the time.
-	restFactor = 10
 )
 
 // rooted is one indexed tree and what is known about its scan.
@@ -43,8 +41,8 @@ type session struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	watcher  watch.Watcher
-	watchErr error // why watcher is nil
+	watcher  watch.Watcher // nil for Options.Once
+	broken   atomic.Pointer[error] // why the watcher died
 
 	// writer holds one token. Its owner alone may change the trees.
 	writer   chan struct{}
@@ -54,15 +52,14 @@ type session struct {
 	late     atomic.Bool  // the newest events were not in the last answer of the watcher
 	kick     chan struct{}
 
-	// marks finds a directory by its mark. Only the writer uses it.
-	marks map[string]*tree.Dir
 	// skips lists the mount points that a tree leaves out, by tree root. Only the writer uses it.
 	skips   map[string][]string
 	exclude *fstree.Excluder
 	// scans holds the first scans that run, by root. held keeps the changes under them. Only the writer uses them.
 	scans     map[string]*task
-	held      map[watchDir]map[string]bool
+	held      map[string]map[string]bool
 	heldNames int
+	batch     uint32 // counts the calls of applyChanges
 
 	mu    sync.RWMutex // guards the contents of the trees and the fields below
 	trees map[string]*rooted
@@ -86,18 +83,20 @@ func newSession(opt Options) (*session, error) {
 		opt:     opt,
 		writer:  make(chan struct{}, 1),
 		kick:    make(chan struct{}, 1),
-		marks:   map[string]*tree.Dir{},
 		skips:   map[string][]string{},
 		exclude: exclude,
 		trees:   map[string]*rooted{},
 		table:   table,
 		tasks:   map[string]*task{},
 		scans:   map[string]*task{},
-		held:    map[watchDir]map[string]bool{},
+		held:    map[string]map[string]bool{},
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	if s.watcher, s.watchErr = watch.Open(opt.Root); s.watchErr != nil {
-		log.Printf("no live updates: %v", s.watchErr)
+	if !opt.Once {
+		if s.watcher, err = watch.Open(opt.Root); err != nil {
+			s.cancel()
+			return nil, err
+		}
 	}
 	s.wg.Go(s.run)
 	return s, nil
@@ -150,8 +149,6 @@ func (s *session) run() {
 	if s.watcher != nil {
 		changed = s.watcher.Signal()
 	}
-	refresh := time.NewTimer(s.opt.Refresh)
-	defer refresh.Stop()
 	for {
 		select {
 		case <-s.ctx.Done():
@@ -165,12 +162,6 @@ func (s *session) run() {
 			s.unlock()
 		case <-s.kick:
 			s.rescan()
-		case <-refresh.C:
-			took := time.Duration(0)
-			if s.unwatched() {
-				took = s.rescan()
-			}
-			refresh.Reset(max(s.opt.Refresh, restFactor*took))
 		}
 	}
 }
@@ -184,17 +175,6 @@ func (s *session) sleep(d time.Duration) bool {
 	}
 }
 
-// unwatched reports whether any indexed directory has no watcher.
-func (s *session) unwatched() bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, r := range s.trees {
-		if countDirs(r.tree.Root, func(d *tree.Dir) bool { return d.Unwatched }) > 0 {
-			return true
-		}
-	}
-	return false
-}
 
 func countDirs(root *tree.Dir, match func(*tree.Dir) bool) int64 {
 	var n int64

@@ -15,10 +15,6 @@ import (
 // Info says how current an answer is.
 type Info struct {
 	ScannedAt time.Time
-	// WatchError says why no directory is watched. It is nil when a watcher runs.
-	WatchError error
-	// LimitReached is true when the user has too few fanotify marks.
-	LimitReached bool
 	// Lost is true when changes are missing until the running scan ends.
 	Lost bool
 	// Late is true when the newest changes can still be missing.
@@ -28,8 +24,6 @@ type Info struct {
 func (s *session) info(r *rooted) Info {
 	return Info{
 		ScannedAt:    r.scannedAt,
-		WatchError:   s.watchErr,
-		LimitReached: s.watcher != nil && s.watcher.LimitReached(),
 		Lost:         s.stale.Load(),
 		Late:         s.late.Load(),
 	}
@@ -42,16 +36,12 @@ type Indexed struct {
 	Total      tree.Totals
 	ScannedAt  time.Time
 	Took       time.Duration
-	Whole      bool // one watch covers the filesystem of Root
-	Unwatched  int64
 	Unreadable int64
 }
 
 // Status is the state of the whole index.
 type Status struct {
 	TTL        time.Duration
-	WatchError error
-	Limited    bool // the user has too few fanotify marks
 	Rescanning bool
 	Trees      []Indexed
 	Running    []*IndexingError
@@ -68,9 +58,8 @@ func (e *Engine) Status() (Status, bool) {
 	if s == nil {
 		return Status{}, false
 	}
-	st := Status{TTL: s.opt.TTL, WatchError: s.watchErr, Rescanning: s.scanning.Load()}
-	st.Limited = s.watcher != nil && s.watcher.LimitReached()
 
+	st := Status{TTL: s.opt.TTL, Rescanning: s.scanning.Load()}
 	s.taskMu.Lock()
 	started := set.New[string]()
 	for root, t := range s.tasks {
@@ -87,8 +76,6 @@ func (e *Engine) Status() (Status, bool) {
 		d := r.tree.Root
 		st.Trees = append(st.Trees, Indexed{
 			Root: root, Joined: slices.Sorted(r.joined.All()), Total: d.Total, ScannedAt: r.scannedAt, Took: r.took,
-			Whole:      !d.Unwatched && d.Mark == "",
-			Unwatched:  countDirs(d, func(d *tree.Dir) bool { return d.Unwatched }),
 			Unreadable: countDirs(d, func(d *tree.Dir) bool { return d.Unreadable }),
 		})
 	}

@@ -5,8 +5,7 @@ package watch
 import (
 	"fmt"
 	"os"
-	"strconv"
-	"strings"
+	"slices"
 	"sync"
 
 	"golang.org/x/sys/unix"
@@ -34,12 +33,14 @@ type fanotify struct {
 	lost    bool
 
 	markMu sync.Mutex
-	paths  map[[2]int32]string // a path on each watched filesystem
+	places []place
+	reader *reader // who gets the paths
 }
 
 // openFanotify creates the group and starts to queue events.
-func openFanotify() (Watcher, error) {
-	const flags, files = unix.FAN_CLASS_NOTIF | unix.FAN_CLOEXEC | unix.FAN_NONBLOCK | unix.FAN_REPORT_DFID_NAME, unix.O_RDONLY | unix.O_LARGEFILE | unix.O_CLOEXEC
+func openFanotify(r *reader) (*fanotify, error) {
+	// The unlimited queue needs root, as the marks do. So this call fails without it.
+	const flags, files = unix.FAN_CLASS_NOTIF | unix.FAN_UNLIMITED_QUEUE | unix.FAN_CLOEXEC | unix.FAN_NONBLOCK | unix.FAN_REPORT_DFID_NAME, unix.O_RDONLY | unix.O_LARGEFILE | unix.O_CLOEXEC
 	fd, err := unix.FanotifyInit(flags, files)
 	if err != nil {
 		return nil, fmt.Errorf("fanotify_init: %w", err)
@@ -55,7 +56,7 @@ func openFanotify() (Watcher, error) {
 		signal:  make(chan struct{}, 1),
 		buf:     make([]byte, readSize),
 		pending: map[string]map[string]bool{},
-		paths:   map[[2]int32]string{},
+		reader:  r,
 	}
 	go w.loop()
 	return w, nil
@@ -152,74 +153,6 @@ func (w *fanotify) Take() Changes {
 	w.reset()
 	w.lost = false
 	w.mu.Unlock()
-
-	c := Changes{Dirs: make(map[string]map[string]bool, len(pending)), Lost: lost}
-	r := resolver{w: w, open: map[[2]int32]int{}}
-	defer r.close()
-	for key, names := range pending {
-		dir, ok := r.resolve(key)
-		if !ok {
-			continue
-		}
-		have := c.Dirs[dir]
-		if have == nil {
-			c.Dirs[dir] = names
-			continue
-		}
-		for n, entry := range names {
-			have[n] = have[n] || entry
-		}
-	}
-	return c
-}
-
-
-
-func fsidOf(path string) ([2]int32, error) {
-	var st unix.Statfs_t
-	if err := unix.Statfs(path, &st); err != nil {
-		return [2]int32{}, err
-	}
-	return st.Fsid.Val, nil
-}
-
-// MarkFilesystem watches the whole filesystem that holds path.
-func (w *fanotify) MarkFilesystem(path string) error {
-	var st unix.Stat_t
-	if err := unix.Stat(path, &st); err != nil {
-		return err
-	}
-	fsid, err := fsidOf(path)
-	if err != nil {
-		return err
-	}
-	// Events carry handles, which only CAP_DAC_READ_SEARCH can open.
-	if err := canOpenHandles(path); err != nil {
-		return err
-	}
-	if err := unix.FanotifyMark(w.fd, unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM, changeMask, unix.AT_FDCWD, path); err != nil {
-		return fmt.Errorf("fanotify_mark filesystem %s: %w", path, err)
-	}
-	w.markMu.Lock()
-	defer w.markMu.Unlock()
-	w.paths[fsid] = path
-	return nil
-}
-
-func canOpenHandles(path string) error {
-	handle, _, err := unix.NameToHandleAt(unix.AT_FDCWD, path, 0)
-	if err != nil {
-		return fmt.Errorf("name_to_handle_at %s: %w", path, err)
-	}
-	mount, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return err
-	}
-	defer unix.Close(mount)
-	fd, err := unix.OpenByHandleAt(mount, handle, unix.O_PATH|unix.O_CLOEXEC)
-	if err != nil {
-		return fmt.Errorf("open_by_handle_at %s: %w", path, err)
-	}
-	return unix.Close(fd)
+	return w.translate(pending, lost)
 }
 

@@ -134,10 +134,7 @@ func (s *session) updateMounts() bool {
 			continue
 		}
 		s.forget(path)
-		if r := s.trees[path]; r != nil {
-			delete(s.trees, path)
-			s.unmark(r.tree.Root)
-		}
+		delete(s.trees, path)
 		for _, r := range s.trees {
 			r.joined.Remove(path)
 		}

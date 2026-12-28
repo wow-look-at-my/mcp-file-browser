@@ -36,7 +36,7 @@ func realPath(t *testing.T, path string) string {
 }
 
 func TestAQuestionReadsOnlyItsOwnDrive(t *testing.T) {
-	eachMode(t, func(t *testing.T, opt Options) {
+	opt := testOptions(t.TempDir())
 		drives(t, &opt, "mnt/a", "mnt/b", "mnt/b/inner")
 		write(t, opt.Root+"/home/x", 10)
 		e := start(t, opt)
@@ -70,13 +70,12 @@ func TestAQuestionReadsOnlyItsOwnDrive(t *testing.T) {
 		assert.Equal(t, int64(4), total(t, e, "").Files)
 		st, _ = e.Status()
 		assert.Len(t, st.Trees, 1)
-	})
 }
 
 // TestChangesOnADriveThatIsBeingRead holds one scan open while queries of
 // another drive take events off the watcher.
 func TestChangesOnADriveThatIsBeingRead(t *testing.T) {
-	eachMode(t, func(t *testing.T, opt Options) {
+	opt := testOptions(t.TempDir())
 		drives(t, &opt, "a", "b")
 		e := start(t, opt)
 		root := e.opt.Root
@@ -86,9 +85,10 @@ func TestChangesOnADriveThatIsBeingRead(t *testing.T) {
 		s.lock()
 		slow := newTask(root + "/b")
 		s.scans[slow.root] = slow
-		s.markMount(slow.root)
+		watchErr := s.watch(slow.root)
 		skips := s.skipped(slow.root)
 		s.unlock()
+		require.NoError(t, watchErr)
 		r, err := s.scanRoot(slow.root, skips, &slow.entries)
 		require.NoError(t, err)
 
@@ -108,7 +108,6 @@ func TestChangesOnADriveThatIsBeingRead(t *testing.T) {
 		s.mu.RLock()
 		assert.NotNil(t, r.tree.Root.File("late"))
 		s.mu.RUnlock()
-	})
 }
 
 func TestTooManyHeldChangesStartAScan(t *testing.T) {
@@ -119,7 +118,7 @@ func TestTooManyHeldChangesStartAScan(t *testing.T) {
 	s.lock()
 	s.scans["/x"] = newTask("/x")
 	s.heldNames = maxHeld
-	s.hold(watchDir{Path: "/x"}, map[string]bool{"f": false})
+	s.hold("/x", map[string]bool{"f": false})
 	assert.Empty(t, s.held)
 	assert.True(t, s.stale.Load())
 	delete(s.scans, "/x")

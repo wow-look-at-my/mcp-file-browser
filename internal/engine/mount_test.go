@@ -20,7 +20,7 @@ func mountTmpfs(t *testing.T, path string) {
 }
 
 func TestMountsMoveInAndOut(t *testing.T) {
-	eachMode(t, func(t *testing.T, opt Options) {
+	opt := testOptions(t.TempDir())
 		root := opt.Root
 		write(t, root+"/m/under", 10)
 		write(t, root+"/top", 10)
@@ -39,7 +39,6 @@ func TestMountsMoveInAndOut(t *testing.T) {
 		require.NoError(t, unix.Unmount(root+"/m", 0), "the index must not keep a filesystem busy")
 		assert.Equal(t, int64(2), total(t, e, "").Files)
 		assert.Equal(t, int64(1), total(t, e, root+"/m").Files)
-	})
 }
 
 func TestUnreadableDirectory(t *testing.T) {
@@ -58,5 +57,4 @@ func TestUnreadableDirectory(t *testing.T) {
 	}))
 	st, _ := e.Status()
 	assert.Equal(t, int64(1), st.Trees[0].Unreadable)
-	assert.Zero(t, st.Trees[0].Unwatched, "a new scan cannot help, so it must not start")
 }

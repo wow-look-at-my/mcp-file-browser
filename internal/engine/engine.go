@@ -26,11 +26,10 @@ type Options struct {
 	TTL time.Duration
 	// MaxWait bounds how long one query waits for a scan. Zero means no bound.
 	MaxWait time.Duration
-	// Refresh is the least time between scans for directories without a watcher.
-	Refresh time.Duration
+
 	Workers int
-	// PerDirectory turns filesystem marks off, as if the process had no privileges.
-	PerDirectory bool
+	// Once is for a process that asks one question and exits. No watcher runs.
+	Once bool
 	// readMounts replaces mounts.Read in tests.
 	readMounts func() (mounts.Table, error)
 }
@@ -54,8 +53,8 @@ func New(opt Options) (*Engine, error) {
 	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return nil, err
 	}
-	if opt.TTL <= 0 || opt.Refresh <= 0 {
-		return nil, errors.New("the TTL and the refresh interval must be positive")
+	if opt.TTL <= 0 {
+		return nil, errors.New("the TTL must be positive")
 	}
 	if _, err := fstree.NewExcluder(opt.Excludes); err != nil {
 		return nil, err
@@ -124,6 +123,16 @@ func (e *Engine) expire(s *session) {
 	debug.FreeOSMemory()
 }
 
+// drop ends a session whose watcher died. The next query starts a new one.
+func (e *Engine) drop(s *session) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.session == s {
+		e.session = nil
+		go s.close() // This waits for the background loop.
+	}
+}
+
 // Live reports whether an index is in memory.
 func (e *Engine) Live() bool {
 	e.mu.Lock()
@@ -137,10 +146,12 @@ type View struct {
 	Dir  *tree.Dir  // the directory at Path, or the parent of a file
 	File *tree.File // set when Path is a file
 	Info Info
+	// Missing says which drives below Path are not in the totals, and why.
+	Missing []string
 }
 
 // Query calls fn with the entry at path. Each change that finished before the
-// call is visible when a watcher covers the directory.
+// call is visible.
 func (e *Engine) Query(ctx context.Context, path string, progress func(entries int64), fn func(View) error) error {
 	path, dir, err := e.locate(path)
 	if err != nil {
@@ -152,7 +163,12 @@ func (e *Engine) Query(ctx context.Context, path string, progress func(entries i
 	}
 	defer e.release()
 
-	if err := s.prepare(ctx, dir, progress); err != nil {
+	missing, err := s.prepare(ctx, dir, progress)
+	if p := s.broken.Load(); p != nil {
+		e.drop(s)
+		return *p
+	}
+	if err != nil {
 		return err
 	}
 
@@ -162,14 +178,14 @@ func (e *Engine) Query(ctx context.Context, path string, progress func(entries i
 	if r == nil {
 		return fmt.Errorf("%s was unmounted", dir)
 	}
-	d, above, missing := r.tree.Lookup(dir)
+	d, above, name := r.tree.Lookup(dir)
 	if d == nil && above.Unreadable {
 		return fmt.Errorf("%s: permission denied when the index read it", above.Path())
 	}
 	if d == nil {
-		return fmt.Errorf("%s is excluded from the index", filepath.Join(above.Path(), missing))
+		return fmt.Errorf("%s is excluded from the index", filepath.Join(above.Path(), name))
 	}
-	v := View{Path: path, Dir: d, Info: s.info(r)}
+	v := View{Path: path, Dir: d, Info: s.info(r), Missing: missing}
 	if path != dir {
 		if v.File = d.File(filepath.Base(path)); v.File == nil {
 			return fmt.Errorf("%s is excluded from the index", path)
@@ -180,23 +196,29 @@ func (e *Engine) Query(ctx context.Context, path string, progress func(entries i
 
 // prepare reads what a question about dir needs and brings it up to date. It
 // plans again after that, because a mount can change what dir needs.
-func (s *session) prepare(ctx context.Context, dir string, progress func(int64)) error {
+func (s *session) prepare(ctx context.Context, dir string, progress func(int64)) (missing []string, err error) {
 	expired := s.limit()
 	for {
 		base, below, err := s.plan(dir)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		tasks := s.ensure(append([]string{base}, below...))
 		if err := s.wait(ctx, dir, tasks, expired, progress); err != nil {
-			return err
+			return nil, err
 		}
 		if err := tasks[0].err; err != nil {
-			return err
+			return nil, err
 		}
-		if mountsChanged := s.sync(dir, below); !mountsChanged {
-			return nil
+		if s.sync(dir, below) {
+			continue
 		}
+		for _, t := range tasks[1:] {
+			if t.err != nil {
+				missing = append(missing, t.err.Error())
+			}
+		}
+		return missing, nil
 	}
 }
 

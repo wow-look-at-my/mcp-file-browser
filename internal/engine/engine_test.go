@@ -20,7 +20,7 @@ import (
 )
 
 func testOptions(root string) Options {
-	return Options{Root: root, TTL: time.Hour, Refresh: time.Hour, Workers: 4}
+	return Options{Root: root, TTL: time.Hour, Workers: 4}
 }
 
 func start(t *testing.T, opt Options) *Engine {
@@ -70,35 +70,14 @@ func total(t *testing.T, e *Engine, path string) tree.Totals {
 	return got
 }
 
-// eachMode runs a test with and without filesystem marks. Without privileges
-// both runs use a mark on each directory.
-func eachMode(t *testing.T, fn func(t *testing.T, opt Options)) {
-	for _, per := range []bool{false, true} {
-		t.Run(fmt.Sprintf("perDirectory=%v", per), func(t *testing.T) {
-			opt := testOptions(t.TempDir())
-			opt.PerDirectory = per
-			fn(t, opt)
-		})
-	}
-}
 
-// requireWatcher stops a test that would only measure the lack of fanotify.
-func requireWatcher(t *testing.T, e *Engine) {
-	t.Helper()
-	require.NoError(t, e.Query(context.Background(), "", nil, func(v View) error {
-		require.NoError(t, v.Info.WatchError)
-		require.False(t, v.Dir.Unwatched, "the test directory must be watchable")
-		return nil
-	}))
-}
 
 func TestChangesShowInTheNextQuery(t *testing.T) {
-	eachMode(t, func(t *testing.T, opt Options) {
+	opt := testOptions(t.TempDir())
 		root := opt.Root
 		write(t, root+"/a/b/one", 100_000)
 		write(t, root+"/a/two", 50_000)
 		e := start(t, opt)
-		requireWatcher(t, e)
 		before := total(t, e, root)
 		assert.Equal(t, int64(2), before.Files)
 		assert.Equal(t, int64(2), before.Dirs)
@@ -122,30 +101,26 @@ func TestChangesShowInTheNextQuery(t *testing.T) {
 		gone := total(t, e, root)
 		assert.Equal(t, int64(1), gone.Files)
 		assert.Equal(t, int64(1), gone.Dirs)
-	})
 }
 
 func TestReplacedDirectoryIsReadAgain(t *testing.T) {
-	eachMode(t, func(t *testing.T, opt Options) {
+	opt := testOptions(t.TempDir())
 		root := opt.Root
 		write(t, root+"/d/sub/old", 10_000)
 		e := start(t, opt)
-		requireWatcher(t, e)
 		for i := range 20 {
 			require.NoError(t, os.RemoveAll(root+"/d"))
 			write(t, fmt.Sprintf("%s/d/sub/new%d", root, i), 20_000)
 			assert.Equal(t, snapshot(t, start(t, opt)), snapshot(t, e))
 		}
-	})
 }
 
 func TestHardLinksCountOnce(t *testing.T) {
-	eachMode(t, func(t *testing.T, opt Options) {
+	opt := testOptions(t.TempDir())
 		root := opt.Root
 		write(t, root+"/a/file", 1_000_000)
 		require.NoError(t, os.Mkdir(root+"/b", 0o755))
 		e := start(t, opt)
-		requireWatcher(t, e)
 		before := total(t, e, root)
 
 		require.NoError(t, os.Link(root+"/a/file", root+"/b/file"))
@@ -157,12 +132,11 @@ func TestHardLinksCountOnce(t *testing.T) {
 		require.NoError(t, os.Remove(root+"/a/file"))
 		assert.Less(t, total(t, e, root+"/a").Size, int64(1_000_000))
 		assert.Greater(t, total(t, e, root).Size, int64(1_000_000), "one name still holds the bytes")
-	})
 }
 
 // TestRandomChanges compares the live index with a new scan of the same disk.
 func TestRandomChanges(t *testing.T) {
-	eachMode(t, func(t *testing.T, opt Options) {
+	opt := testOptions(t.TempDir())
 		root := opt.Root
 		rng := rand.New(rand.NewPCG(1, 2))
 		dirs := []string{root}
@@ -172,7 +146,6 @@ func TestRandomChanges(t *testing.T) {
 			dirs = append(dirs, d)
 		}
 		e := start(t, opt)
-		requireWatcher(t, e)
 		pick := func() string { return dirs[rng.IntN(len(dirs))] }
 		name := func(kind string) string { return filepath.Join(pick(), fmt.Sprintf("%s%d", kind, rng.IntN(12))) }
 
@@ -204,11 +177,10 @@ func TestRandomChanges(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, fmt.Sprintf("%d\t%s\n", total(t, e, "").Blocks/1024, root), string(out), "round %d", round)
 		}
-	})
 }
 
 func TestChangesDuringTheScan(t *testing.T) {
-	eachMode(t, func(t *testing.T, opt Options) {
+	opt := testOptions(t.TempDir())
 		root := opt.Root
 		for i := range 300 {
 			write(t, fmt.Sprintf("%s/d%d/f", root, i), 10)
@@ -225,7 +197,6 @@ func TestChangesDuringTheScan(t *testing.T) {
 		snapshot(t, e)
 		<-done
 		assert.Equal(t, snapshot(t, start(t, opt)), snapshot(t, e))
-	})
 }
 
 func TestIndexExpiresAfterTheLastQuery(t *testing.T) {
@@ -245,27 +216,6 @@ func TestIndexExpiresAfterTheLastQuery(t *testing.T) {
 	assert.Equal(t, int64(1), total(t, e, "").Files)
 }
 
-func TestWithoutAWatcherOnlyScansFindChanges(t *testing.T) {
-	opt := testOptions(t.TempDir())
-	write(t, opt.Root+"/a/one", 10)
-	e := start(t, opt)
-	snapshot(t, e)
-	s := e.session
-	s.lock()
-	s.watcher.Close()
-	s.watcher = nil
-	for _, r := range s.trees {
-		r.tree.Root.Walk(func(d *tree.Dir) bool { d.Unwatched = true; return true })
-	}
-	s.unlock()
-	require.True(t, s.unwatched())
-
-	write(t, opt.Root+"/a/two", 10)
-	assert.Equal(t, int64(2), total(t, e, opt.Root+"/a").Files, "a query lists the directory that it names")
-	write(t, opt.Root+"/a/b/c/three", 10)
-	require.NoError(t, e.Rescan(context.Background(), nil))
-	assert.Equal(t, int64(3), total(t, e, "").Files)
-}
 
 func TestLostEventsStartAScan(t *testing.T) {
 	opt := testOptions(t.TempDir())
@@ -301,7 +251,7 @@ func TestMaxWaitAnswersBeforeTheScanEnds(t *testing.T) {
 }
 
 func TestExcludesHoldForNewEntries(t *testing.T) {
-	eachMode(t, func(t *testing.T, opt Options) {
+	opt := testOptions(t.TempDir())
 		opt.Excludes = []string{"skip", "*.tmp"}
 		write(t, opt.Root+"/skip/a", 10)
 		write(t, opt.Root+"/keep/a", 10)
@@ -313,7 +263,6 @@ func TestExcludesHoldForNewEntries(t *testing.T) {
 		assert.Equal(t, int64(1), total(t, e, "").Files)
 		err := e.Query(context.Background(), opt.Root+"/skip", nil, nil)
 		require.ErrorContains(t, err, "excluded")
-	})
 }
 
 func TestQueryErrors(t *testing.T) {
@@ -332,7 +281,6 @@ func TestQueryErrors(t *testing.T) {
 func TestNewRejectsBadOptions(t *testing.T) {
 	for name, change := range map[string]func(*Options){
 		"ttl":     func(o *Options) { o.TTL = 0 },
-		"refresh": func(o *Options) { o.Refresh = -1 },
 		"exclude": func(o *Options) { o.Excludes = []string{"["} },
 		"root":    func(o *Options) { o.Root += "/none" },
 	} {

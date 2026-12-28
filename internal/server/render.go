@@ -88,27 +88,17 @@ func orderValue(o tree.Order, t tree.Totals) int64 {
 	return t.Blocks
 }
 
-// limitWarning names the better fix first: as root, one watch covers a filesystem.
-const limitWarning = "WARNING: too few fanotify marks to watch every directory, so changes in some of them show late. Run the server as root, or raise /proc/sys/fs/fanotify/max_user_marks.\n"
 
 // caveats writes what makes the answer less than current. It writes nothing
 // for an index that a watcher keeps complete.
 func caveats(b *strings.Builder, v engine.View) {
-	age := time.Since(v.Info.ScannedAt).Round(time.Second)
 	if v.Info.Late {
 		b.WriteString("WARNING: the system reports changes late. A change of the last seconds can be missing.\n")
 	}
 	if v.Info.Lost {
 		b.WriteString("WARNING: the kernel dropped change events. These numbers can be wrong until the running scan ends.\n")
 	}
-	if v.Info.WatchError != nil {
-		fmt.Fprintf(b, "WARNING: no live updates (%v). This is the state from %s ago. Use status with rescan for a new one.\n", v.Info.WatchError, age)
-		return
-	}
-	if v.Dir.Unwatched {
-		fmt.Fprintf(b, "WARNING: this directory has no watcher. Totals of its subdirectories are from %s ago.\n", age)
-	}
-	if v.Info.LimitReached {
-		b.WriteString(limitWarning)
+	for _, why := range v.Missing {
+		fmt.Fprintf(b, "WARNING: a drive is missing in these totals: %s\n", why)
 	}
 }

@@ -39,6 +39,9 @@ func (s *session) applyPath(c dirty) {
 		return
 	}
 	d, above, missing := r.tree.Lookup(c.path)
+	if d != nil && d.Batch == s.batch {
+		return // A scan read it after the change.
+	}
 	if d != nil {
 		s.apply(r, d, c.path, c.names)
 		return
@@ -55,7 +58,6 @@ func (s *session) apply(r *rooted, d *tree.Dir, path string, names map[string]bo
 	u := tree.Update{Blocks: int64(st.Blocks) * blockUnit, Size: st.Size}
 
 	skips := s.skipped(r.tree.Root.Name)
-	var again []*tree.Dir
 	for name, entry := range names {
 		full := filepath.Join(path, name)
 		if name == "" || name == "." || s.exclude.Match(name, full) {
@@ -75,62 +77,19 @@ func (s *session) apply(r *rooted, d *tree.Dir, path string, names map[string]bo
 			})
 			continue
 		}
-		if c := d.Child(name); c != nil && s.same(c, full, &st, entry) {
-			if entry {
-				again = append(again, c)
-			}
+		c := d.Child(name)
+		// A new directory can get the inode number of a deleted one.
+		if c != nil && c.Ino == st.Ino && c.Dev == uint64(st.Dev) && (!entry || c.Batch == s.batch) {
 			continue
 		}
-		c, err := s.scan(full, name, skips, nil)
+		fresh, err := s.scan(full, name, skips, s.batch, nil)
 		if err != nil {
 			continue // The directory is gone again, and its event waits.
 		}
-		u.Dirs = append(u.Dirs, c)
+		u.Dirs = append(u.Dirs, fresh)
 	}
 	s.mu.Lock()
-	detached := r.tree.Apply(d, u)
+	r.tree.Apply(d, u)
 	s.mu.Unlock()
-	for _, c := range u.Dirs {
-		s.remember(c)
-	}
-	for _, c := range detached {
-		s.unmark(c)
-	}
-	for _, c := range again {
-		s.relist(r, c, filepath.Join(path, c.Name))
-	}
 }
 
-// same reports whether the directory on the disk is the one in the index. A
-// filesystem reuses inode numbers, but a mark holds the generation as well.
-func (s *session) same(c *tree.Dir, path string, st *unix.Stat_t, entry bool) bool {
-	if c.Ino != st.Ino || c.Dev != uint64(st.Dev) {
-		return false
-	}
-	if !entry || c.Mark == "" {
-		return true
-	}
-	mark, err := s.watcher.MarkDir(path, c.Dev)
-	return err == nil && mark == c.Mark
-}
-
-// relist compares every entry of d with the disk, one level deep.
-func (s *session) relist(r *rooted, d *tree.Dir, path string) {
-	names := map[string]bool{}
-	for f := range d.Files {
-		names[f.Name] = false
-	}
-	for _, c := range d.Dirs {
-		names[c.Name] = false
-	}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if _, known := names[e.Name()]; !known {
-			names[e.Name()] = false
-		}
-	}
-	s.apply(r, d, path, names)
-}

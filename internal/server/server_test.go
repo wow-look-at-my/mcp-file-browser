@@ -16,7 +16,7 @@ import (
 
 func connect(t *testing.T, root string) *mcp.ClientSession {
 	t.Helper()
-	e, err := engine.New(engine.Options{Root: root, TTL: time.Hour, Refresh: time.Hour})
+	e, err := engine.New(engine.Options{Root: root, TTL: time.Hour})
 	require.NoError(t, err)
 	t.Cleanup(e.Close)
 	there, here := mcp.NewInMemoryTransports()
@@ -102,7 +102,7 @@ func TestStatusDoesNotStartAScan(t *testing.T) {
 	call(t, c, "disk_usage", nil)
 	text, _ = call(t, c, "status", map[string]any{"rescan": true})
 	assert.Contains(t, text, "4 files, 3 directories")
-	assert.Contains(t, text, "directories without a watcher: 0, without read permission: 0")
+	assert.Contains(t, text, "directories without read permission: 0")
 }
 
 func TestSizes(t *testing.T) {

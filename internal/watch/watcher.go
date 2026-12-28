@@ -19,6 +19,8 @@ type Changes struct {
 	Lost bool
 	// Late is true when the newest events can still be on their way.
 	Late bool
+	// Err means that the watcher is dead. It never recovers.
+	Err error
 }
 
 
@@ -39,7 +41,7 @@ func Open(root string) (Watcher, error) {
 	case "darwin":
 		return openFSEvents(root)
 	case "linux":
-		return openFanotify()
+		return openLinux()
 	}
 	return nil, errors.New("no watcher for " + runtime.GOOS)
 }
