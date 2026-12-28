@@ -103,8 +103,6 @@ func (w *fsevents) Signal() <-chan struct{} { return w.signal }
 // MarkFilesystem has nothing to do. The stream covers every directory.
 func (w *fsevents) MarkFilesystem(string) error { return nil }
 
-
-
 func (w *fsevents) notify() {
 	select {
 	case w.signal <- struct{}{}:

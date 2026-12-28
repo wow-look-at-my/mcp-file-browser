@@ -203,7 +203,6 @@ func (s *session) rescan() time.Duration {
 	s.mu.Lock()
 	s.trees = fresh
 	s.mu.Unlock()
-	}
 	s.stale.Store(false)
 	s.applyEvents()
 	return time.Since(start)

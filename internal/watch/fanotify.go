@@ -154,4 +154,3 @@ func (w *fanotify) Take() Changes {
 	w.mu.Unlock()
 	return w.translate(pending, lost)
 }
-

@@ -12,8 +12,8 @@ import (
 
 func TestEveryStaleAnswerSaysSo(t *testing.T) {
 	for want, v := range map[string]engine.View{
-		"reports changes late":        {Info: engine.Info{Late: true}},
-		"dropped change events":       {Info: engine.Info{Lost: true}},
+		"reports changes late":            {Info: engine.Info{Late: true}},
+		"dropped change events":           {Info: engine.Info{Lost: true}},
 		"missing in these totals: no nfs": {Missing: []string{"no nfs"}},
 	} {
 		if v.Dir == nil {

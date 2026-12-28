@@ -87,7 +87,6 @@ func orderValue(o tree.Order, t tree.Totals) int64 {
 	return t.Blocks
 }
 
-
 // caveats writes what makes the answer less than current. It writes nothing
 // for an index that a watcher keeps complete.
 func caveats(b *strings.Builder, v engine.View) {
