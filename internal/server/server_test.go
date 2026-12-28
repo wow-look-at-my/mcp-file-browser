@@ -38,7 +38,8 @@ func call(t *testing.T, c *mcp.ClientSession, tool string, args map[string]any) 
 
 func fixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	for name, size := range map[string]int{"big/data.bin": 3 << 20, "big/deep/more.bin": 1 << 20, "small/a.txt": 5000, "top.log": 2 << 20} {
 		path := filepath.Join(root, name)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
