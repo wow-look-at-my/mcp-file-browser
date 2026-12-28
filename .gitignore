@@ -1,0 +1,6 @@
+# Go build outputs (go-toolchain builds into build/)
+build/
+/mcp-file-browser
+coverage.out
+coverage.html
+profile.json
