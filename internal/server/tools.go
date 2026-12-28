@@ -41,7 +41,7 @@ func orderOf(s string) (tree.Order, error) {
 
 // UsageArgs is the input of disk_usage.
 type UsageArgs struct {
-	Path    string `json:"path,omitempty" jsonschema:"absolute path of a directory or a file; the default is the whole drive"`
+	Path    string `json:"path,omitempty" jsonschema:"absolute path of a directory or a file; the default is every drive"`
 	Depth   int    `json:"depth,omitempty" jsonschema:"how many levels to show; the default is 1"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"the most entries to show in each directory; the default is 25"`
 	MinSize string `json:"min_size,omitempty" jsonschema:"hide entries that use less disk space, such as 100M or 1.5G"`
@@ -111,7 +111,7 @@ func (u *usage) level(d *tree.Dir, indent string, depth int) {
 
 // FindArgs is the input of find_largest.
 type FindArgs struct {
-	Path    string `json:"path,omitempty" jsonschema:"absolute path of the directory to search; the default is the whole drive"`
+	Path    string `json:"path,omitempty" jsonschema:"absolute path of the directory to search; the default is every drive"`
 	Name    string `json:"name,omitempty" jsonschema:"glob pattern for the base name, such as *.log or node_modules"`
 	Kind    string `json:"kind,omitempty" jsonschema:"file (the default) or dir"`
 	MinSize string `json:"min_size,omitempty" jsonschema:"ignore entries that use less disk space, such as 100M or 1.5G"`
@@ -171,7 +171,7 @@ func modified(path string) string {
 
 // ExtensionArgs is the input of usage_by_extension.
 type ExtensionArgs struct {
-	Path  string `json:"path,omitempty" jsonschema:"absolute path of a directory; the default is the whole drive"`
+	Path  string `json:"path,omitempty" jsonschema:"absolute path of a directory; the default is every drive"`
 	Limit int    `json:"limit,omitempty" jsonschema:"the most extensions to show; the default is 25"`
 	Sort  string `json:"sort,omitempty" jsonschema:"disk (allocated space, the default), apparent (file length) or files (file count)"`
 }
@@ -208,53 +208,6 @@ func (t *Tools) UsageByExtension(ctx context.Context, in ExtensionArgs, progress
 
 // StatusArgs is the input of status.
 type StatusArgs struct {
-	Rescan bool `json:"rescan,omitempty" jsonschema:"read the drive again before the answer"`
+	Rescan bool `json:"rescan,omitempty" jsonschema:"read everything in the index again before the answer"`
 }
 
-// Status describes the index.
-func (t *Tools) Status(ctx context.Context, in StatusArgs, progress func(int64)) (string, error) {
-	if !in.Rescan && !t.Engine.Live() {
-		return "No index is in memory. The next query reads the drive.\n", nil
-	}
-	if in.Rescan {
-		if err := t.Engine.Rescan(ctx, progress); err != nil {
-			return "", err
-		}
-	}
-	var b strings.Builder
-	err := t.Engine.Query(ctx, "", progress, func(v engine.View) error {
-		describe(&b, v)
-		return nil
-	})
-	return b.String(), err
-}
-
-func describe(b *strings.Builder, v engine.View) {
-	i := v.Info
-	caveats(b, v)
-	fmt.Fprintf(b, "root: %s (%s)\n", i.Root, summary(i.Total()))
-	fmt.Fprintf(b, "scanned: %s ago, in %s\n", time.Since(i.ScannedAt).Round(time.Second), i.ScanTook.Round(time.Millisecond))
-	if i.Scanning {
-		b.WriteString("a new scan is running\n")
-	}
-	fmt.Fprintf(b, "expires: after %s without a query\n", i.TTL)
-	unwatched, unreadable := i.Count()
-	switch {
-	case i.WatchError != nil:
-		b.WriteString("updates: only through repeated scans\n")
-	case i.WatchedAsWhole():
-		b.WriteString("updates: live, whole filesystem\n")
-	default:
-		b.WriteString("updates: live, one mark for each directory\n")
-	}
-	fmt.Fprintf(b, "directories without a watcher: %d\n", unwatched)
-	fmt.Fprintf(b, "directories without read permission: %d\n", unreadable)
-	if len(i.Skipped) > 0 {
-		b.WriteString("not part of the totals (query the path to index it by itself):\n")
-	}
-	for _, m := range i.Skipped {
-		if m.Usable() {
-			fmt.Fprintf(b, "  %s (%s)\n", m.Path, m.Type)
-		}
-	}
-}

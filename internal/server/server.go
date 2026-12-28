@@ -51,7 +51,7 @@ func add[In any](s *mcp.Server, name, title, description string, handle func(con
 		text, err := handle(ctx, in, reporter(ctx, req))
 		var indexing *engine.IndexingError
 		if errors.As(err, &indexing) {
-			text, err = fmt.Sprintf("Still reading the drive: %v. The scan continues. Make the same call again.", indexing), nil
+			text, err = fmt.Sprintf("Still reading. %v. The scan continues. Make the same call again.", indexing), nil
 		}
 		if err != nil {
 			return nil, nil, err

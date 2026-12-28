@@ -3,21 +3,16 @@
 package engine
 
 import (
-	"cmp"
 	"errors"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"golang.org/x/sys/unix"
 
-	"github.com/wow-look-at-my/go-containers/set"
 	fstree "github.com/wow-look-at-my/go-fs-tree-fast"
-	"github.com/wow-look-at-my/mcp-file-browser/internal/mounts"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/tree"
-	"github.com/wow-look-at-my/mcp-file-browser/internal/watch"
 )
 
 // dirty is a directory with entries to look at again. A true value means that
@@ -58,8 +53,8 @@ func (s *session) apply(r *rooted, d *tree.Dir, path string, names map[string]bo
 		return // The parent's own event removes d.
 	}
 	u := tree.Update{Blocks: int64(st.Blocks) * blockUnit, Size: st.Size}
-	root := r.tree.Root.Name
-	skips := s.skipped(root)
+
+	skips := s.skipped(r.tree.Root.Name)
 	var again []*tree.Dir
 	for name, entry := range names {
 		full := filepath.Join(path, name)
@@ -86,7 +81,7 @@ func (s *session) apply(r *rooted, d *tree.Dir, path string, names map[string]bo
 			}
 			continue
 		}
-		c, err := s.scan(root, full, name)
+		c, err := s.scan(full, name, skips, nil)
 		if err != nil {
 			continue // The directory is gone again, and its event waits.
 		}
@@ -95,6 +90,9 @@ func (s *session) apply(r *rooted, d *tree.Dir, path string, names map[string]bo
 	s.mu.Lock()
 	detached := r.tree.Apply(d, u)
 	s.mu.Unlock()
+	for _, c := range u.Dirs {
+		s.remember(c)
+	}
 	for _, c := range detached {
 		s.unmark(c)
 	}
@@ -118,9 +116,9 @@ func (s *session) same(c *tree.Dir, path string, st *unix.Stat_t, entry bool) bo
 
 // relist compares every entry of d with the disk, one level deep.
 func (s *session) relist(r *rooted, d *tree.Dir, path string) {
-	names := make(map[string]bool, len(d.Files)+len(d.Dirs))
-	for i := range d.Files {
-		names[d.Files[i].Name] = false
+	names := map[string]bool{}
+	for f := range d.Files {
+		names[f.Name] = false
 	}
 	for _, c := range d.Dirs {
 		names[c.Name] = false

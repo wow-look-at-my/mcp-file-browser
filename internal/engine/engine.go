@@ -182,25 +182,21 @@ func (e *Engine) Query(ctx context.Context, path string, progress func(entries i
 // plans again after that, because a mount can change what dir needs.
 func (s *session) prepare(ctx context.Context, dir string, progress func(int64)) error {
 	expired := s.limit()
-	var before []string
 	for {
 		base, below, err := s.plan(dir)
 		if err != nil {
 			return err
 		}
-		needs := append([]string{base}, below...)
-		if before != nil && slices.Equal(before, needs) {
-			return nil
-		}
-		before = needs
-		tasks := s.ensure(needs)
+		tasks := s.ensure(append([]string{base}, below...))
 		if err := s.wait(ctx, dir, tasks, expired, progress); err != nil {
 			return err
 		}
 		if err := tasks[0].err; err != nil {
 			return err
 		}
-		s.sync(dir, below)
+		if mountsChanged := s.sync(dir, below); !mountsChanged {
+			return nil
+		}
 	}
 }
 

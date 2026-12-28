@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"errors"
 	"os"
 	"strings"
@@ -31,12 +30,9 @@ func TestMountTableChanges(t *testing.T) {
 
 	lines.Store(root + "2 1 0:9 / " + m + " rw - tmpfs tmpfs rw\n")
 	assert.Equal(t, int64(1), total(t, e, "").Files, "a memory filesystem leaves the totals")
+	st, _ := e.Status()
+	assert.Equal(t, []string{m + " (tmpfs)"}, st.Separate)
 	assert.Equal(t, int64(2), total(t, e, m).Files, "and gets a tree of its own")
-	require.NoError(t, e.Query(context.Background(), "", nil, func(v View) error {
-		require.Len(t, v.Info.Skipped, 1)
-		assert.Equal(t, m, v.Info.Skipped[0].Path)
-		return nil
-	}))
 	require.NoError(t, os.Remove(m+"/a"))
 	assert.Equal(t, int64(1), total(t, e, m).Files)
 
@@ -51,5 +47,5 @@ func TestMountTableChanges(t *testing.T) {
 func TestUnreadableMountTable(t *testing.T) {
 	opt := testOptions(t.TempDir())
 	opt.readMounts = func() (mounts.Table, error) { return mounts.Table{}, errors.New("no table") }
-	require.ErrorContains(t, start(t, opt).Query(context.Background(), "", nil, nil), "no table")
+	require.ErrorContains(t, start(t, opt).Query(t.Context(), "", nil, nil), "no table")
 }

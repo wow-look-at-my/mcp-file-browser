@@ -6,11 +6,11 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	fstree "github.com/wow-look-at-my/go-fs-tree-fast"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/mounts"
 	"github.com/wow-look-at-my/mcp-file-browser/internal/tree"
@@ -33,6 +33,7 @@ type rooted struct {
 	tree      *tree.Tree
 	scannedAt time.Time
 	took      time.Duration
+	joined    set.Set[string] // mount points whose trees are part of this one
 }
 
 // session is one index, from the first query to the expiry.
@@ -47,8 +48,8 @@ type session struct {
 
 	// writer holds one token. Its owner alone may change the trees.
 	writer   chan struct{}
-	scanning atomic.Bool
-	entries  atomic.Int64
+	scanning atomic.Bool  // a rescan runs
+	running  atomic.Int32 // first scans that run
 	stale    atomic.Bool // events were lost, and the next scan repairs it
 	late     atomic.Bool // the newest events were not in the last answer of the watcher
 	kick     chan struct{}
@@ -58,6 +59,10 @@ type session struct {
 	// skips lists the mount points that a tree leaves out, by tree root. Only the writer uses it.
 	skips   map[string][]string
 	exclude *fstree.Excluder
+	// scans holds the first scans that run, by root. held keeps the changes under them. Only the writer uses them.
+	scans     map[string]*task
+	held      map[watchDir]map[string]bool
+	heldNames int
 
 	mu    sync.RWMutex // guards the contents of the trees and the fields below
 	trees map[string]*rooted
@@ -87,6 +92,8 @@ func newSession(opt Options) (*session, error) {
 		trees:   map[string]*rooted{},
 		table:   table,
 		tasks:   map[string]*task{},
+		scans:   map[string]*task{},
+		held:    map[watchDir]map[string]bool{},
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if s.watcher, s.watchErr = watch.Open(opt.Root); s.watchErr != nil {
@@ -125,7 +132,7 @@ func (s *session) tryLock() bool {
 func (s *session) requestRescan() *task {
 	s.taskMu.Lock()
 	if s.again == nil {
-		s.again = &task{done: make(chan struct{}), started: time.Now()}
+		s.again = newTask("")
 	}
 	t := s.again
 	s.taskMu.Unlock()

@@ -75,10 +75,11 @@ func (s *session) ensure(roots []string) []*task {
 		t := s.tasks[root]
 		if t == nil {
 			t = newTask(root)
-			if root != s.opt.Root {
+			if s.isMount(root) {
 				t.expected = usedInodes(root)
 			}
 			s.tasks[root] = t
+			s.running.Add(1)
 			s.wg.Go(func() { s.first(t) })
 		}
 		tasks[i] = t

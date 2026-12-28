@@ -36,9 +36,8 @@ func dump(d *tree.Dir) []string {
 	var out []string
 	d.Walk(func(d *tree.Dir) bool {
 		out = append(out, fmt.Sprintf("%s %+v", d.Path(), d.Total))
-		for i := range d.Files {
-			blocks, size := d.Files[i].Usage()
-			out = append(out, fmt.Sprintf("%s/%s %d %d", d.Path(), d.Files[i].Name, blocks, size))
+		for f := range d.Files {
+			out = append(out, fmt.Sprintf("%s/%s %d %d", d.Path(), f.Name, f.Blocks, f.Size))
 		}
 		return true
 	})
@@ -349,14 +348,14 @@ func TestVirtualFilesystemsAreRefused(t *testing.T) {
 	s, err := e.acquire()
 	require.NoError(t, err)
 	defer e.release()
-	_, err = s.rootFor("/dev/none")
+	_, _, err = s.plan("/dev/none")
 	require.ErrorContains(t, err, "stores no files")
 	assert.True(t, strings.HasPrefix(err.Error(), "/dev"))
 
 	s.mu.Lock()
 	s.table.Mounts = []mounts.Mount{{Path: "/", Type: "ext4"}, {Path: "/dev", Type: "devtmpfs"}, {Path: "/dev/shm", Type: "tmpfs"}}
 	s.mu.Unlock()
-	root, err := s.rootFor("/dev/shm/x")
+	root, _, err := s.plan("/dev/shm/x")
 	require.NoError(t, err, "a usable mount inside an unusable one")
 	assert.Equal(t, "/dev/shm", root)
 }

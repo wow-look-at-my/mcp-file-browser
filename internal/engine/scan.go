@@ -2,19 +2,8 @@
 
 package engine
 
-import (
-	"errors"
-	"fmt"
-	"io/fs"
-	"log"
-	"os"
-	"time"
+import "github.com/wow-look-at-my/mcp-file-browser/internal/tree"
 
-	"golang.org/x/sys/unix"
-
-	fstree "github.com/wow-look-at-my/go-fs-tree-fast"
-	"github.com/wow-look-at-my/mcp-file-browser/internal/tree"
-)
 
 // blockUnit is the unit of st_blocks, whatever the filesystem block size is.
 const blockUnit = 512
@@ -28,9 +17,5 @@ func (s *session) unmark(root *tree.Dir) {
 		}
 		return true
 	})
-}
-
-func dirFromStat(name string, st *unix.Stat_t) *tree.Dir {
-	return &tree.Dir{Name: name, Blocks: int64(st.Blocks) * blockUnit, Size: st.Size, Dev: uint64(st.Dev), Ino: st.Ino}
 }
 

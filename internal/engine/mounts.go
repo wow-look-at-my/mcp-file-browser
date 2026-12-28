@@ -107,15 +107,16 @@ func (s *session) join(paths []string) {
 	}
 }
 
-// updateMounts applies mounts and unmounts since the last call.
-func (s *session) updateMounts() {
+// updateMounts applies mounts and unmounts since the last call, and reports
+// whether there were any.
+func (s *session) updateMounts() bool {
 	table, err := s.opt.readMounts()
 	if err != nil {
 		log.Printf("read the mount table: %v", err)
-		return
+		return false
 	}
 	if slices.Equal(table.Mounts, s.table.Mounts) {
-		return
+		return false
 	}
 	changed := set.New[string]()
 	for _, pair := range [][2][]mounts.Mount{{s.table.Mounts, table.Mounts}, {table.Mounts, s.table.Mounts}} {
@@ -152,4 +153,12 @@ func (s *session) updateMounts() {
 			}
 		}
 	}
+	return true
+}
+
+func (s *session) isMount(path string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	m, _ := s.table.At(path)
+	return m.Path == path
 }
