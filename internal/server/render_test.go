@@ -15,7 +15,7 @@ func TestEveryStaleAnswerSaysSo(t *testing.T) {
 		"reports changes late":            {Info: engine.Info{Late: true}},
 		"dropped change events":           {Info: engine.Info{Lost: true}},
 		"missing in these totals: no nfs": {Missing: []string{"no nfs"}},
-		"may not read this directory": {Dir: &tree.Dir{Unreadable: true}},
+		"may not read this directory":     {Dir: &tree.Dir{Unreadable: true}},
 	} {
 		if v.Dir == nil {
 			v.Dir = &tree.Dir{}

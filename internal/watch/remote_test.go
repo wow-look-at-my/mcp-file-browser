@@ -3,7 +3,6 @@ package watch
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -29,15 +28,11 @@ func TestTheHelperTellsOnlyWhatTheUserMaySee(t *testing.T) {
 	if !asroot.Run(t) {
 		return
 	}
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	// Every user can pass this place, unlike some TMPDIR.
+	dir, err := os.MkdirTemp("/var/tmp", "mfb-test-")
 	require.NoError(t, err)
-	for d := dir; d != "/"; d = filepath.Dir(d) {
-		st, err := os.Stat(d)
-		require.NoError(t, err)
-		if st.Mode().Perm()&0o005 != 0o005 {
-			require.NoError(t, os.Chmod(d, st.Mode().Perm()|0o055))
-		}
-	}
+	defer os.RemoveAll(dir)
+	require.NoError(t, os.Chmod(dir, 0o755))
 	const uid, team = 54321, 54322
 	mode := map[string]os.FileMode{"open": 0o755, "secret": 0o700, "enter": 0o711, "team": 0o750, "other": 0o750}
 	for name, m := range mode {

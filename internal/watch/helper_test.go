@@ -19,7 +19,6 @@ import (
 
 func TestMain(m *testing.M) { watchtest.Main(m) }
 
-
 func realTemp(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
