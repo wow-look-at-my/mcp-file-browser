@@ -35,13 +35,6 @@ type rooted struct {
 	took      time.Duration
 }
 
-// task is a scan that queries wait for.
-type task struct {
-	done    chan struct{}
-	started time.Time
-	err     error
-}
-
 // session is one index, from the first query to the expiry.
 type session struct {
 	opt    Options
@@ -128,84 +121,6 @@ func (s *session) tryLock() bool {
 	}
 }
 
-// rootFor returns the root of the tree that holds dir. A skipped mount gets a
-// tree of its own when a query asks for it.
-func (s *session) rootFor(dir string) (string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	_, skip := s.table.Split(s.opt.Root)
-	if !slices.ContainsFunc(skip, func(m mounts.Mount) bool { return fstree.IsWithin(dir, m.Path) }) {
-		return s.opt.Root, nil
-	}
-	m, _ := s.table.At(dir)
-	if !m.Usable() {
-		return "", fmt.Errorf("%s is a %s filesystem, which stores no files", m.Path, m.Type)
-	}
-	return m.Path, nil
-}
-
-// ensure waits until the tree at root exists. The first caller starts the scan.
-func (s *session) ensure(ctx context.Context, root string, limit time.Duration, progress func(int64)) error {
-	s.taskMu.Lock()
-	t := s.tasks[root]
-	if t == nil {
-		t = &task{done: make(chan struct{}), started: time.Now()}
-		s.tasks[root] = t
-		s.wg.Go(func() { s.first(root, t) })
-	}
-	s.taskMu.Unlock()
-	return s.wait(ctx, root, t, limit, progress)
-}
-
-func (s *session) first(root string, t *task) {
-	defer close(t.done)
-	s.lock()
-	defer s.unlock()
-	s.markMounts(root)
-	r, err := s.scanRoot(root)
-	if err != nil {
-		t.err = err
-		s.taskMu.Lock()
-		delete(s.tasks, root)
-		s.taskMu.Unlock()
-		return
-	}
-	s.mu.Lock()
-	s.trees[root] = r
-	s.mu.Unlock()
-	s.applyEvents()
-}
-
-func (s *session) wait(ctx context.Context, root string, t *task, limit time.Duration, progress func(int64)) error {
-	select {
-	case <-t.done:
-		return t.err
-	default:
-	}
-	var expired <-chan time.Time
-	if limit > 0 {
-		expired = time.After(limit)
-	}
-	tick := time.NewTicker(progressEvery)
-	defer tick.Stop()
-	for {
-		select {
-		case <-t.done:
-			return t.err
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-s.ctx.Done():
-			return s.ctx.Err()
-		case <-expired:
-			return &IndexingError{Root: root, Entries: s.entries.Load(), Elapsed: time.Since(t.started)}
-		case <-tick.C:
-			if progress != nil {
-				progress(s.entries.Load())
-			}
-		}
-	}
-}
-
 // requestRescan asks the background loop for a new scan of every tree.
 func (s *session) requestRescan() *task {
 	s.taskMu.Lock()
@@ -283,46 +198,6 @@ func countDirs(root *tree.Dir, match func(*tree.Dir) bool) int64 {
 		return true
 	})
 	return n
-}
-
-// rescan builds every tree again while queries keep the ones.
-func (s *session) rescan() time.Duration {
-	start := time.Now()
-	s.lock()
-	defer s.unlock()
-
-	s.taskMu.Lock()
-	t := s.again
-	s.again = nil
-	s.taskMu.Unlock()
-	if t != nil {
-		defer close(t.done)
-	}
-
-	s.updateMounts()
-	s.marks = map[string]*tree.Dir{}
-	fresh := make(map[string]*rooted, len(s.trees))
-	for root := range s.trees {
-		r, err := s.scanRoot(root)
-		if s.ctx.Err() != nil {
-			if t != nil {
-				t.err = s.ctx.Err()
-			}
-			return 0
-		}
-		if err != nil {
-			log.Printf("drop %s from the index: %v", root, err)
-			s.forget(root)
-			continue
-		}
-		fresh[root] = r
-	}
-	s.mu.Lock()
-	s.trees = fresh
-	s.mu.Unlock()
-	s.stale.Store(false)
-	s.applyEvents()
-	return time.Since(start)
 }
 
 // forget lets the next query for root scan it again.

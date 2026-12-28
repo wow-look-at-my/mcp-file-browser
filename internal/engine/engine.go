@@ -35,17 +35,6 @@ type Options struct {
 	readMounts func() (mounts.Table, error)
 }
 
-// IndexingError means that the scan still runs. The same query succeeds later.
-type IndexingError struct {
-	Root    string
-	Entries int64
-	Elapsed time.Duration
-}
-
-func (e *IndexingError) Error() string {
-	return fmt.Sprintf("the index of %s is not ready: %d entries read in %s", e.Root, e.Entries, e.Elapsed.Round(time.Second))
-}
-
 // Engine answers queries. All methods are safe for concurrent use.
 type Engine struct {
 	opt Options
@@ -124,7 +113,7 @@ func (e *Engine) expire(s *session) {
 		e.mu.Unlock()
 		return
 	}
-	if s.scanning.Load() {
+	if s.busy() {
 		e.timer = time.AfterFunc(e.opt.TTL, func() { e.expire(s) })
 		e.mu.Unlock()
 		return
@@ -163,16 +152,15 @@ func (e *Engine) Query(ctx context.Context, path string, progress func(entries i
 	}
 	defer e.release()
 
-	root, err := s.prepare(ctx, dir, progress)
-	if err != nil {
+	if err := s.prepare(ctx, dir, progress); err != nil {
 		return err
 	}
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	r := s.trees[root]
+	r := s.treeAt(dir)
 	if r == nil {
-		return fmt.Errorf("%s was unmounted", root)
+		return fmt.Errorf("%s was unmounted", dir)
 	}
 	d, above, missing := r.tree.Lookup(dir)
 	if d == nil && above.Unreadable {
@@ -190,22 +178,30 @@ func (e *Engine) Query(ctx context.Context, path string, progress func(entries i
 	return fn(v)
 }
 
-// prepare brings the tree that holds dir up to date and returns its root. A
-// mount that appeared since the last query can move dir to another tree.
-func (s *session) prepare(ctx context.Context, dir string, progress func(int64)) (string, error) {
-	root, err := s.rootFor(dir)
-	for err == nil {
-		if err = s.ensure(ctx, root, s.opt.MaxWait, progress); err != nil {
-			break
+// prepare reads what a question about dir needs and brings it up to date. It
+// plans again after that, because a mount can change what dir needs.
+func (s *session) prepare(ctx context.Context, dir string, progress func(int64)) error {
+	expired := s.limit()
+	var before []string
+	for {
+		base, below, err := s.plan(dir)
+		if err != nil {
+			return err
 		}
-		s.sync(root, dir)
-		var now string
-		if now, err = s.rootFor(dir); now == root {
-			break
+		needs := append([]string{base}, below...)
+		if before != nil && slices.Equal(before, needs) {
+			return nil
 		}
-		root = now
+		before = needs
+		tasks := s.ensure(needs)
+		if err := s.wait(ctx, dir, tasks, expired, progress); err != nil {
+			return err
+		}
+		if err := tasks[0].err; err != nil {
+			return err
+		}
+		s.sync(dir, below)
 	}
-	return root, err
 }
 
 // locate resolves path and returns the directory to look up as well.
@@ -232,15 +228,16 @@ func (e *Engine) locate(path string) (full, dir string, err error) {
 	return full, filepath.Dir(full), nil
 }
 
-// Rescan reads the disk again and waits for the result.
+// Rescan reads everything in the index again and waits for the result.
 func (e *Engine) Rescan(ctx context.Context, progress func(entries int64)) error {
 	s, err := e.acquire()
 	if err != nil {
 		return err
 	}
 	defer e.release()
-	if err := s.ensure(ctx, e.opt.Root, e.opt.MaxWait, progress); err != nil {
+	t := s.requestRescan()
+	if err := s.wait(ctx, "the new scan", []*task{t}, s.limit(), progress); err != nil {
 		return err
 	}
-	return s.wait(ctx, e.opt.Root, s.requestRescan(), e.opt.MaxWait, progress)
+	return t.err
 }
